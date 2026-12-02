@@ -1,0 +1,335 @@
+name: Minecraft OneClick - build, test, package (Windows x64)
+
+# Builds the portable Windows x64 EXE on a GitHub-hosted Windows machine, runs the
+# tests, packages the ZIP, starts the EXE from the extracted ZIP as a smoke test,
+# and (optionally) publishes a GitHub Release.
+#
+# Nothing here needs anything installed on your own computer.
+#
+# This file also works in a repository that contains ONLY this file and
+# MinecraftOneClick-source.zip: the "Unpack" step then expands the ZIP first.
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub Release (with the ZIP) when everything passes'
+        type: boolean
+        default: false
+      require_window:
+        description: 'Fail the smoke test if no window shows up'
+        type: boolean
+        default: false
+
+concurrency:
+  group: moc-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: '1'
+  PYTHONUTF8: '1'
+  # Thin LTO and 16 codegen units link several times faster than the Cargo.toml
+  # "fat" profile and are what upstream's own nightly builds use. Same code, same
+  # features; the EXE is a little larger and a few percent slower.
+  CARGO_PROFILE_RELEASE_LTO: thin
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+
+jobs:
+  # ---------------------------------------------------------------- tooling ---
+  tooling:
+    name: Packaging tooling self-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unpack MinecraftOneClick-source.zip if that is all this repository holds
+        if: ${{ hashFiles('MinecraftOneClick-source.zip') != '' }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import shutil, tempfile, zipfile
+          from pathlib import Path
+          tmp = Path(tempfile.mkdtemp())
+          zipfile.ZipFile("MinecraftOneClick-source.zip").extractall(tmp)
+          entries = [p for p in tmp.iterdir() if p.name != "__MACOSX"]
+          root = entries[0] if len(entries) == 1 and entries[0].is_dir() else tmp
+          assert (root / "Cargo.toml").is_file(), "the ZIP has no Cargo.toml at its top level"
+          shutil.copytree(root, ".", dirs_exist_ok=True)
+          print("unpacked MinecraftOneClick-source.zip")
+          PY
+      - name: Run tooling tests
+        run: python -I -m unittest discover -s tools/ci/tests -v
+
+  # ------------------------------------------------------------------ tests ---
+  test:
+    name: Tests (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unpack MinecraftOneClick-source.zip if that is all this repository holds
+        if: ${{ hashFiles('MinecraftOneClick-source.zip') != '' }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import shutil, tempfile, zipfile
+          from pathlib import Path
+          tmp = Path(tempfile.mkdtemp())
+          zipfile.ZipFile("MinecraftOneClick-source.zip").extractall(tmp)
+          entries = [p for p in tmp.iterdir() if p.name != "__MACOSX"]
+          root = entries[0] if len(entries) == 1 and entries[0].is_dir() else tmp
+          assert (root / "Cargo.toml").is_file(), "the ZIP has no Cargo.toml at its top level"
+          shutil.copytree(root, ".", dirs_exist_ok=True)
+          print("unpacked MinecraftOneClick-source.zip")
+          PY
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          restore-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}
+          cache-namespace: moc-test
+
+      # Gating: the tests for the code added for Minecraft OneClick plus the
+      # modules it touches (command line, IPC pipe name, last-played selection).
+      - name: Minecraft OneClick unit tests
+        shell: bash
+        run: |
+          cargo test --locked -p oneclient_app --features portable --lib -- \
+            autolaunch:: utils::tests cli::tests ipc::
+
+      # Informational: the whole upstream suite. Failures here are listed in the
+      # job summary but do not block the build (some upstream tests need network
+      # access or a real GPU that a hosted runner may not provide).
+      - name: Full workspace tests (informational)
+        id: full
+        continue-on-error: true
+        shell: bash
+        run: |
+          cargo test --locked --workspace --features oneclient_app/portable --no-fail-fast 2>&1 | tee full-tests.log
+
+      - name: List failing tests
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Full workspace test run (informational)"
+            if [ -f full-tests.log ]; then
+              echo "Result lines:"
+              echo '```'
+              grep -E "^test result:|^test .* FAILED|^failures:|error(\[|:)" full-tests.log | head -80 || true
+              echo '```'
+            else
+              echo "The full test run did not start."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the full test log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: full-test-log
+          path: full-tests.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ------------------------------------------------------------------ build ---
+  build:
+    name: Build portable EXE (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unpack MinecraftOneClick-source.zip if that is all this repository holds
+        if: ${{ hashFiles('MinecraftOneClick-source.zip') != '' }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import shutil, tempfile, zipfile
+          from pathlib import Path
+          tmp = Path(tempfile.mkdtemp())
+          zipfile.ZipFile("MinecraftOneClick-source.zip").extractall(tmp)
+          entries = [p for p in tmp.iterdir() if p.name != "__MACOSX"]
+          root = entries[0] if len(entries) == 1 and entries[0].is_dir() else tmp
+          assert (root / "Cargo.toml").is_file(), "the ZIP has no Cargo.toml at its top level"
+          shutil.copytree(root, ".", dirs_exist_ok=True)
+          print("unpacked MinecraftOneClick-source.zip")
+          PY
+
+      - name: Set up Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          restore-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}
+          cache-namespace: moc-release
+
+      - name: Build (release, portable feature)
+        shell: bash
+        run: cargo build --locked --release -p oneclient_app --features portable
+
+      - name: Check the EXE exists
+        shell: bash
+        run: |
+          ls -l target/release/oneclient_app.exe
+          test "$(stat -c %s target/release/oneclient_app.exe)" -gt 5000000
+
+      - name: Generate third-party licence notices
+        shell: bash
+        run: python tools/ci/third_party_notices.py --repo-root . --out THIRD_PARTY_NOTICES.txt
+
+      - name: Collect build outputs
+        shell: bash
+        run: |
+          mkdir -p build-out
+          cp target/release/oneclient_app.exe build-out/
+          cp THIRD_PARTY_NOTICES.txt build-out/
+          if [ -f MinecraftOneClick-source.zip ]; then
+            cp MinecraftOneClick-source.zip build-out/source.zip
+          else
+            git archive --format=zip --prefix=MinecraftOneClick/ -o build-out/source.zip HEAD
+          fi
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: moc-build
+          path: build-out
+          if-no-files-found: error
+          retention-days: 7
+
+  # ---------------------------------------------------------------- package ---
+  package:
+    name: Package ZIP and smoke-test it
+    needs: [tooling, test, build]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unpack MinecraftOneClick-source.zip if that is all this repository holds
+        if: ${{ hashFiles('MinecraftOneClick-source.zip') != '' }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import shutil, tempfile, zipfile
+          from pathlib import Path
+          tmp = Path(tempfile.mkdtemp())
+          zipfile.ZipFile("MinecraftOneClick-source.zip").extractall(tmp)
+          entries = [p for p in tmp.iterdir() if p.name != "__MACOSX"]
+          root = entries[0] if len(entries) == 1 and entries[0].is_dir() else tmp
+          assert (root / "Cargo.toml").is_file(), "the ZIP has no Cargo.toml at its top level"
+          shutil.copytree(root, ".", dirs_exist_ok=True)
+          print("unpacked MinecraftOneClick-source.zip")
+          PY
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: moc-build
+          path: build-out
+
+      - name: Package the portable folder and ZIP
+        shell: bash
+        run: |
+          python tools/ci/package.py \
+            --exe build-out/oneclient_app.exe \
+            --notices build-out/THIRD_PARTY_NOTICES.txt \
+            --out dist \
+            --repo-root . \
+            --commit "${GITHUB_SHA}" \
+            --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+          cp build-out/source.zip "dist/MinecraftOneClick-source-$(python -c "import json;print(json.load(open('dist/package-result.json'))['version'])").zip"
+
+      # The released ZIP is extracted into a fresh temp folder and its EXE is
+      # started from there, exactly as a player would.
+      - name: Smoke test the packaged ZIP
+        id: smoke
+        shell: bash
+        run: |
+          zip="$(ls dist/MinecraftOneClick-*-windows-x64.zip)"
+          flags=""
+          if [ "${{ inputs.require_window }}" = "true" ]; then flags="--require-window"; fi
+          python tools/ci/smoke_test.py --zip "$zip" --out smoke-results --seconds 30 $flags
+
+      - name: Job summary
+        if: always()
+        shell: bash
+        run: |
+          python tools/ci/summarize.py \
+            --package dist/package-result.json \
+            --smoke smoke-results/smoke-test-result.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the portable ZIP
+        if: always() && hashFiles('dist/*.zip') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Minecraft-OneClick-Windows-x64
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+            dist/package-result.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload smoke-test evidence (logs, screenshot, JSON)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-test-results
+          path: smoke-results
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # ---------------------------------------------------------------- release ---
+  release:
+    name: Publish GitHub Release
+    needs: [package]
+    if: ${{ needs.package.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: Minecraft-OneClick-Windows-x64
+          path: release
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="build-${GITHUB_RUN_NUMBER}"
+          fi
+          ls -l release
+          # the source archive travels with the binary (GPL-3.0 requires it)
+          if [ -f tools/ci/templates/RELEASE_NOTES.md ]; then
+            notes=(--notes-file tools/ci/templates/RELEASE_NOTES.md)
+          else
+            notes=(--notes "Portable Windows x64 build of Minecraft OneClick. Extract the whole ZIP, then run MinecraftOneClick.exe.")
+          fi
+          gh release create "$tag" release/*.zip release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Minecraft OneClick $tag" "${notes[@]}"

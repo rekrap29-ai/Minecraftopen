@@ -1,0 +1,49 @@
+# Changes made for Minecraft OneClick
+
+Minecraft OneClick is a modified version of **OneClient / OneLauncher**
+(<https://github.com/Polyfrost/OneLauncher>), Copyright (C) 2023~CURRENT Polyfrost
+and Contributors, licensed **GPL-3.0-only**. This file is the notice of
+modification required by section 5(a) of the GPL. Modifications dated
+**2026-12-01** unless stated otherwise; everything not listed is unchanged upstream code.
+
+The upstream `LICENSE`, `ATTRIBUTION.md` and all per-file licence headers are kept as they were.
+The upstream README is kept as `README-UPSTREAM.md`.
+
+## Behaviour changes (all behind the `portable` Cargo feature)
+
+A build without `--features portable` behaves like upstream OneClient.
+
+| Area | Change |
+|---|---|
+| Portable data | All settings, accounts, instances, libraries, assets, Java runtimes and logs live in `data/` beside the EXE (`main.rs`, set up before any path lookup). Legacy-data adoption, the data-location picker and relocation of the data folder are skipped. *(Present in the source when this work started.)* |
+| No registry | The `oneclient://` URL-handler registration is skipped (`main.rs`). *(Present in the source when this work started.)* |
+| No self-update | The updater never runs: startup and manual checks skip it (`events.rs`, `main.rs`), and `updater::spawn_update_check` itself now returns immediately so no code path can download and run an installer (`updater.rs`). |
+| **Auto-launch last instance** | New module `autolaunch.rs`. After the launcher has started, the most recently played instance (`last_played`) is queued through the existing shortcut-launch path, so account renewal, update checks and sign-in behave as for a normal launch. It is skipped on first run, when onboarding or newer terms still need attention, when `--launch`/`--share` is given, and with `--no-autolaunch` or `--manage`. Re-opening the window from the tray never starts a game. (`main.rs`, `autolaunch.rs`, `utils.rs::last_played_cluster`, `lib.rs`) |
+| Own single-instance pipe | On Windows the named pipe used to forward a second start to the running launcher was machine-wide, so a portable copy would have handed over to an installed OneClient (or another portable copy) and exited. In portable builds the pipe name includes a hash of the data folder (`ipc.rs`). |
+| Minimal UI while playing | New installs default to the existing "hide while playing" launcher behaviour: the launcher window closes once the game is running and returns when the game exits. Implemented as a `portable` Cargo feature on `oneclient_core` (forwarded from `oneclient_app`) that changes only the default of `LauncherSettings::launch_behaviour`; players can change it in Settings (`oneclient_core/Cargo.toml`, `oneclient_core/src/settings/launcher.rs`, `oneclient_app/Cargo.toml`). |
+| Branding | Window title / tray tooltip "Minecraft OneClick"; Windows file properties "Minecraft OneClick" / `MinecraftOneClick.exe` (`constants.rs`, `build.rs`). |
+
+## Tests added
+
+* `autolaunch.rs` - opt-out flags, explicit-request precedence, terms/onboarding gating.
+* `utils.rs` - last-played instance selection.
+* `ipc.rs` - portable pipe name is separate from the installed launcher's (Windows).
+* `tools/ci/tests/` - PE inspection, packaging, licence notices, smoke test (Python).
+
+## Build / release tooling (new files)
+
+* `.github/workflows/minecraft-oneclick.yml` - build, test, package, smoke-test, release on a GitHub Windows runner.
+* `tools/ci/` - `package.py`, `smoke_test.py`, `third_party_notices.py`, `pe_info.py`, `summarize.py`, templates.
+* `BUILDING.md`, `README.md` (new), `README-UPSTREAM.md` (the original README).
+* Upstream's own release/maintenance workflows were moved to `.github/upstream-workflows/` so they do not run in this repository. They are unchanged.
+* `.gitignore` - build output directories added.
+
+## Removed
+
+* `PORTABLE_BUILD.md`, `build-portable-windows.ps1`, `.github/workflows/portable-windows.yml` - superseded by the files above.
+
+## Not changed on purpose
+
+* Microsoft sign-in and Minecraft ownership checks are exactly upstream's.
+* Game files, libraries, assets and Java runtimes are downloaded from the same official sources as upstream.
+* Upstream's optional crash reporting (Sentry) and Discord presence settings are untouched and keep their upstream defaults and consent flow.

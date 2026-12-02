@@ -1,0 +1,14 @@
+/target
+.DS_Store
+/.idea
+OneLauncher.iml
+
+/packages/oneclient_app/icons/generated/
+
+# Minecraft OneClick build outputs
+/dist/
+/build-out/
+/smoke-results/
+/THIRD_PARTY_NOTICES.txt
+/full-tests.log
+__pycache__/

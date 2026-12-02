@@ -1,0 +1,18 @@
+CORRESPONDING SOURCE CODE
+=========================
+
+This program is licensed under the GNU General Public License version 3 only.
+The complete corresponding source code of this exact build is available:
+
+  Version : {version}
+  Commit  : {commit}
+  Source  : {source_url}
+
+The release that carries this ZIP also carries a source archive
+(MinecraftOneClick-source-{version}.zip) with the same code.
+
+Original project: https://github.com/Polyfrost/OneLauncher
+Changes made for Minecraft OneClick are listed in CHANGES-MINECRAFT-ONECLICK.md.
+
+To rebuild: see BUILDING.md in the source (it needs only a free GitHub account;
+the build runs on GitHub's Windows machines).
