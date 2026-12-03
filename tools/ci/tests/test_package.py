@@ -64,7 +64,7 @@ class PackageTests(unittest.TestCase):
             self.assertIsNone(z.testzip())
             top = "Minecraft OneClick/"
             for required in ("MinecraftOneClick.exe", "vcruntime140.dll", "msvcp140.dll", "README.txt", "LICENSE",
-                             "ATTRIBUTION.md", "CHANGES-MINECRAFT-ONECLICK.md", "THIRD_PARTY_NOTICES.txt", "SOURCE.txt", "data/"):
+                             "ATTRIBUTION.md", "CHANGES-MINECRAFT-ONECLICK.md", "THIRD_PARTY_NOTICES.txt", "SOURCE.txt", "metadata/", "clusters/"):
                 self.assertIn(top + required, names)
             self.assertIn("2.14.0-abcdef1", z.read(top + "README.txt").decode())
             self.assertIn("https://example.invalid/repo", z.read(top + "SOURCE.txt").decode())

@@ -30,6 +30,55 @@ pub fn set_data_dir(dir: PathBuf) {
     let _ = DATA_DIR_OVERRIDE.set(dir);
 }
 
+/// Where a portable build keeps its files, worked out from the folder that holds the executable
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortableLayout {
+    /// Settings, account data, themes and launcher logs
+    pub config: PathBuf,
+    /// Holds `metadata/` and `clusters/`, the same tree an installed OneClient keeps in its folder
+    pub data: PathBuf,
+    /// True for the older layout that kept everything inside `<exe folder>/data`
+    pub legacy: bool,
+}
+
+/// `metadata/` and `clusters/` sit directly beside the executable so an existing OneClient
+/// folder can be dropped in as it is. The launcher's own settings and sign-in live in `config/`.
+///
+/// Earlier portable builds put everything in `data/`. That folder is kept in use, untouched,
+/// when it already holds a launcher tree and the new folders do not exist yet.
+#[must_use]
+pub fn portable_layout(exe_dir: &Path) -> PortableLayout {
+    let has_tree = |dir: &Path| {
+        dir.join("metadata").is_dir()
+            || dir.join("clusters").is_dir()
+            || dir.join(SETTINGS_FILE).is_file()
+            || dir.join(DATABASE_FILE).is_file()
+    };
+
+    let legacy_dir = exe_dir.join("data");
+    let tree_beside_exe = exe_dir.join("metadata").is_dir() || exe_dir.join("clusters").is_dir();
+
+    if !tree_beside_exe && has_tree(&legacy_dir) {
+        return PortableLayout {
+            config: legacy_dir.clone(),
+            data: legacy_dir,
+            legacy: true,
+        };
+    }
+
+    PortableLayout {
+        config: exe_dir.join("config"),
+        data: exe_dir.to_path_buf(),
+        legacy: false,
+    }
+}
+
+/// Pins every launcher path to the portable folders; nothing is read from AppData afterwards
+pub fn set_portable_dirs(layout: &PortableLayout) {
+    let _ = CONFIG_DIR_OVERRIDE.set(layout.config.clone());
+    let _ = DATA_DIR_OVERRIDE.set(layout.data.clone());
+}
+
 fn organization_dir() -> PathsResult<PathBuf> {
     BaseDirs::new()
         .map(|dirs| dirs.data_dir().join(ORGANIZATION))
@@ -293,6 +342,70 @@ pub fn package_version_dir(
 mod tests {
     use super::*;
     use std::ffi::OsStr;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "oneclient-portable-{tag}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_fresh_portable_folder_gets_metadata_and_clusters_beside_the_exe() {
+        let exe = scratch("fresh");
+        let layout = portable_layout(&exe);
+
+        assert!(!layout.legacy);
+        assert_eq!(layout.data, exe);
+        assert_eq!(layout.config, exe.join("config"));
+        assert_eq!(layout.data.join("metadata"), exe.join("metadata"));
+
+        std::fs::remove_dir_all(&exe).ok();
+    }
+
+    #[test]
+    fn transferred_metadata_and_clusters_beside_the_exe_are_used_as_they_are() {
+        let exe = scratch("transferred");
+        std::fs::create_dir_all(exe.join("metadata").join("versions")).unwrap();
+        std::fs::create_dir_all(exe.join("clusters")).unwrap();
+        // an older portable folder must not win over the folders the user placed
+        std::fs::create_dir_all(exe.join("data").join("metadata")).unwrap();
+
+        let layout = portable_layout(&exe);
+        assert!(!layout.legacy);
+        assert_eq!(layout.data, exe);
+
+        std::fs::remove_dir_all(&exe).ok();
+    }
+
+    #[test]
+    fn an_earlier_portable_data_folder_keeps_working() {
+        let exe = scratch("legacy");
+        std::fs::create_dir_all(exe.join("data")).unwrap();
+        std::fs::write(exe.join("data").join(SETTINGS_FILE), b"{}").unwrap();
+
+        let layout = portable_layout(&exe);
+        assert!(layout.legacy);
+        assert_eq!(layout.data, exe.join("data"));
+        assert_eq!(layout.config, exe.join("data"));
+
+        std::fs::remove_dir_all(&exe).ok();
+    }
+
+    #[test]
+    fn the_placeholder_folder_shipped_in_the_zip_does_not_count_as_a_tree() {
+        let exe = scratch("placeholder");
+        std::fs::create_dir_all(exe.join("data")).unwrap();
+        std::fs::write(exe.join("data").join("KEEP-THIS-FOLDER-NEXT-TO-THE-EXE.txt"), b"x").unwrap();
+
+        assert!(!portable_layout(&exe).legacy);
+
+        std::fs::remove_dir_all(&exe).ok();
+    }
 
     #[test]
     fn a_shared_group_name_cannot_leave_the_shared_folder() {

@@ -111,6 +111,8 @@ jobs:
         run: |
           cargo test --locked -p oneclient_app --features portable --lib -- \
             autolaunch:: utils::tests cli::tests ipc::
+          cargo test --locked -p oneclient_core --features portable --lib -- preflight::
+          cargo test --locked -p oneclient_common --lib -- paths::
 
       # Informational: the whole upstream suite. Failures here are listed in the
       # job summary but do not block the build (some upstream tests need network
@@ -269,6 +271,16 @@ jobs:
           if [ "${{ inputs.require_window }}" = "true" ]; then flags="--require-window"; fi
           python tools/ci/smoke_test.py --zip "$zip" --out smoke-results --seconds 30 $flags
 
+      # The same ZIP again, this time with a stand-in for an OneClient folder copied from
+      # another computer placed beside the EXE (metadata/ and clusters/). Checks that the
+      # launcher uses those folders, adopts the instances, and leaves every file alone.
+      - name: Smoke test with copied metadata and clusters folders
+        id: smoke_transferred
+        shell: bash
+        run: |
+          zip="$(ls dist/MinecraftOneClick-*-windows-x64.zip)"
+          python tools/ci/smoke_test.py --zip "$zip" --out smoke-results-transferred --seconds 40 --transferred-folders
+
       - name: Job summary
         if: always()
         shell: bash
@@ -294,7 +306,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: smoke-test-results
-          path: smoke-results
+          path: |
+            smoke-results
+            smoke-results-transferred
           if-no-files-found: ignore
           retention-days: 30
 

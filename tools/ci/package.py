@@ -9,7 +9,8 @@ Layout of the ZIP (one top-level folder):
     Minecraft OneClick/
         MinecraftOneClick.exe
         vcruntime140.dll ...            app-local Visual C++ runtime
-        data/                           all settings, accounts, game files
+        metadata/ clusters/             game files and instances (a copied OneClient folder goes here)
+        config/                         created on first start: settings and your sign-in
         README.txt LICENSE ATTRIBUTION.md CHANGES-MINECRAFT-ONECLICK.md
         THIRD_PARTY_NOTICES.txt SOURCE.txt
 
@@ -35,7 +36,6 @@ import pe_info  # noqa: E402
 
 FOLDER_NAME = "Minecraft OneClick"
 EXE_NAME = "MinecraftOneClick.exe"
-DATA_PLACEHOLDER = "KEEP-THIS-FOLDER-NEXT-TO-THE-EXE.txt"
 DOCS = ["LICENSE", "ATTRIBUTION.md", "CHANGES-MINECRAFT-ONECLICK.md"]
 
 VSWHERE = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / (
@@ -115,7 +115,9 @@ def stage(args: argparse.Namespace, repo_root: Path, out: Path, version: str) ->
     folder = out / FOLDER_NAME
     if folder.exists():
         shutil.rmtree(folder)
-    (folder / "data").mkdir(parents=True)
+    # Empty folders so it is obvious where a copied OneClient folder goes
+    (folder / "metadata").mkdir(parents=True)
+    (folder / "clusters").mkdir(parents=True)
 
     shutil.copy2(exe, folder / EXE_NAME)
 
@@ -141,11 +143,6 @@ def stage(args: argparse.Namespace, repo_root: Path, out: Path, version: str) ->
     values = {"version": version, "commit": args.commit, "source_url": args.source_url}
     (folder / "README.txt").write_text(render(templates / "README-portable.txt", **values), encoding="utf-8", newline="\r\n")
     (folder / "SOURCE.txt").write_text(render(templates / "SOURCE.txt", **values), encoding="utf-8", newline="\r\n")
-    (folder / "data" / DATA_PLACEHOLDER).write_text(
-        "Minecraft OneClick keeps all of its settings and game files in this folder.\r\n"
-        "Keep the 'data' folder next to MinecraftOneClick.exe.\r\n",
-        encoding="utf-8",
-    )
     return folder
 
 

@@ -194,17 +194,21 @@ impl App for OneClientApp {
 
 fn main() {
     let cli = cli::parse();
-    // Portable builds keep their complete OneClient data tree beside the executable.
-    // This is intentionally selected before any settings/path lookup takes place.
+    // Portable builds keep `metadata/` and `clusters/` beside the executable and their own
+    // settings in `config/`. This is selected before any settings or path lookup takes place,
+    // so nothing is ever resolved from the user's AppData folder.
     let portable = cfg!(feature = "portable");
     if portable {
-        let portable_data = std::env::current_exe()
+        let exe_dir = std::env::current_exe()
             .ok()
-            .and_then(|exe| exe.parent().map(|parent| parent.join("data")))
+            .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
             .expect("could not locate the portable executable directory");
-        std::fs::create_dir_all(&portable_data)
+        let layout = oneclient_common::paths::portable_layout(&exe_dir);
+        std::fs::create_dir_all(&layout.config)
+            .expect("could not create the portable settings directory");
+        std::fs::create_dir_all(&layout.data)
             .expect("could not create the portable data directory");
-        oneclient_common::paths::set_launcher_dir(portable_data);
+        oneclient_common::paths::set_portable_dirs(&layout);
     }
 
     let mut builder = Builder::new_multi_thread();

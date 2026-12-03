@@ -38,7 +38,7 @@ def build(package: dict | None, smoke: dict | None) -> str:
         checks = smoke.get("checks", {})
         lines += [
             f"| EXE started from the extracted ZIP and kept running ({checks.get('still_running_after_s', '?')} s) | {mark(checks.get('alive'))} |",
-            f"| It created its files inside `data/` beside the EXE | {mark(checks.get('portable_data_created'))} |",
+            f"| It created its files in `config/` beside the EXE | {mark(checks.get('portable_data_created'))} |",
             f"| No registry URL-handler / autostart entry, no `%APPDATA%` folder created | {mark(checks.get('no_registry_or_appdata_changes'))} |",
             f"| A visible window appeared | {'PASS' if checks.get('window_found') else 'not detected (see screenshot)'} |",
         ]

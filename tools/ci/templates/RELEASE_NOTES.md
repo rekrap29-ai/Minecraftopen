@@ -1,7 +1,7 @@
 ## Minecraft OneClick - portable, Windows x64
 
 **Download the `MinecraftOneClick-...-windows-x64.zip`, extract the whole thing, run `MinecraftOneClick.exe`.**
-Nothing to install. Everything (settings, sign-in, game files, Java) stays in the `data` folder beside the EXE.
+Nothing to install. Everything (settings, sign-in, game files, Java) stays in the folders beside the EXE (`metadata`, `clusters`, `config`). You can drop an OneClient `metadata` + `clusters` folder from another PC in as it is.
 
 ### First start (one time)
 1. Sign in with the Microsoft account that owns **Minecraft: Java Edition**. Ownership is checked by Microsoft/Mojang as usual; nothing is bypassed.

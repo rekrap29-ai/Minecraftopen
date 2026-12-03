@@ -64,6 +64,12 @@ pub async fn launch_cluster_with(
 ) -> LauncherResult<LaunchedGame> {
     tracing::info!(cluster_id, search_for_java, "launching cluster");
 
+    // Minecraft OneClick: say exactly what a copied folder is missing before the launch
+    // starts downloading. Read-only, and a failure never blocks the launch.
+    if cfg!(feature = "portable") {
+        crate::preflight::report_before_launch(state, cluster_id).await;
+    }
+
     // Parallel clusters or not a cluster runs only once a second game would
     // share its directory and its slot in the process manager
     if state.games.is_active(cluster_id) {

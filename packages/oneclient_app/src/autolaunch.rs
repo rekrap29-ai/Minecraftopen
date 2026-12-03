@@ -4,6 +4,9 @@
 //! pending-launch path a desktop shortcut uses, so account renewal, update
 //! checks and the sign-in flow behave exactly as they do for a manual launch.
 
+use std::path::Path;
+use std::time::SystemTime;
+
 use oneclient_core::fetch_terms;
 
 /// Command line switches that start the full launcher instead of the game.
@@ -81,7 +84,38 @@ pub async fn last_used_folder() -> Option<String> {
         }
     };
 
-    crate::utils::last_played_cluster(&clusters).map(|cluster| cluster.folder_name.clone())
+    crate::utils::last_played_cluster(&clusters)
+        .map(|cluster| cluster.folder_name.clone())
+        .or_else(|| last_played_by_log(&clusters))
+}
+
+/// An instance adopted from a folder copied off another computer has never been launched
+/// *here*, so its last-played time is empty. The newest game log in each instance folder
+/// still shows which one was played last.
+fn last_played_by_log(clusters: &[oneclient_core::clusters::Cluster]) -> Option<String> {
+    let root = oneclient_common::paths::clusters_dir().ok()?;
+    newest(clusters.iter().map(|cluster| {
+        (
+            cluster.folder_name.clone(),
+            newest_log_time(&root.join(&cluster.folder_name)),
+        )
+    }))
+}
+
+fn newest_log_time(instance_dir: &Path) -> Option<SystemTime> {
+    ["logs/latest.log", "cluster-output.log"]
+        .iter()
+        .filter_map(|rel| std::fs::metadata(instance_dir.join(rel)).ok())
+        .filter_map(|meta| meta.modified().ok())
+        .max()
+}
+
+fn newest(items: impl IntoIterator<Item = (String, Option<SystemTime>)>) -> Option<String> {
+    items
+        .into_iter()
+        .filter_map(|(name, time)| time.map(|time| (name, time)))
+        .max_by_key(|(_, time)| *time)
+        .map(|(name, _)| name)
 }
 
 #[cfg(test)]
@@ -126,6 +160,25 @@ mod tests {
         assert!(!startup_would_reach_home(true, false, 2, 3, 3, 3));
         assert!(!startup_would_reach_home(true, false, 3, 2, 3, 3));
         assert!(!startup_would_reach_home(true, false, 0, 0, 1, 1));
+    }
+
+    #[test]
+    fn the_newest_game_log_decides_for_adopted_instances() {
+        use std::time::Duration;
+        let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+        let later = base + Duration::from_secs(60);
+
+        let pick = newest([
+            ("never played".to_string(), None),
+            ("older".to_string(), Some(base)),
+            ("newer".to_string(), Some(later)),
+        ]);
+        assert_eq!(pick.as_deref(), Some("newer"));
+    }
+
+    #[test]
+    fn instances_without_any_log_are_never_chosen() {
+        assert_eq!(newest([("fresh".to_string(), None)]), None);
     }
 
     #[test]

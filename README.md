@@ -21,7 +21,7 @@ Details, first-start steps and troubleshooting are in the ZIP's `README.txt`
 |---|---|
 | Every start after the first | launches the last played instance straight away |
 | `MinecraftOneClick.exe --no-autolaunch` | opens the full launcher instead |
-| Where is everything? | `data/` next to the EXE - copy the folder, copy your setup |
+| Where is everything? | `metadata/` (game files), `clusters/` (instances) and `config/` (settings, sign-in) next to the EXE - copy the folder, copy your setup. An OneClient `metadata` + `clusters` folder from another PC can be dropped in as it is |
 | First start (once) | Microsoft sign-in with the account that owns Minecraft, then the official game files and a Java runtime are downloaded |
 
 ## Building it (no tools on your computer)

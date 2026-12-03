@@ -46,7 +46,7 @@ artifact has the screenshot and the launcher's own logs.
 | Tests (Windows) | the unit tests of the Minecraft OneClick code; then the whole upstream suite | first part yes, full suite informational |
 | Build | `cargo build --locked --release -p oneclient_app --features portable`, licence notices | yes |
 | Package | EXE is x64, asks for no admin rights, ships every VC++ runtime DLL it imports; licence files present | yes |
-| Smoke test | extracts the ZIP into a fresh folder, starts the EXE, requires it to keep running 30 s, to create its files inside `data/`, and to leave no registry URL-handler/autostart entry or `%APPDATA%` folder | yes |
+| Smoke test | extracts the ZIP into a fresh folder, starts the EXE, requires it to keep running 30 s, to create its files in `config/` beside the EXE, and to leave no registry URL-handler/autostart entry or `%APPDATA%` folder | yes |
 
 Not covered by CI (needs a real Minecraft account): Microsoft sign-in, downloading Minecraft, playing.
 

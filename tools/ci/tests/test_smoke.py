@@ -8,10 +8,29 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
 FAKE_OK = """#!/bin/sh
-mkdir -p data/logs
-echo started > data/logs/latest.log
-: > data/user_data.db
+mkdir -p config/logs
+echo started > config/logs/latest.log
+: > user_data.db
 sleep 60
+"""
+
+FAKE_DATA_FOLDER = """#!/bin/sh
+mkdir -p data/logs config
+sleep 60
+"""
+
+# Pretends to be a launcher that adopts the copied instances; `EXTRA` is spliced in to
+# misbehave. It is a Python script so it can write a real SQLite database.
+FAKE_ADOPTER = """#!/usr/bin/env python3
+import os, sqlite3, time
+os.makedirs("config/logs", exist_ok=True)
+open("config/logs/latest.log", "w").write("up\\n")
+EXTRA
+con = sqlite3.connect("user_data.db")
+con.execute("create table clusters (folder_name text, mc_version text, mc_loader_version text)")
+con.execute("insert into clusters values (?,?,?)", ("Simply Optimized new one (2)", "1.21.11", "0.19.5"))
+con.commit(); con.close()
+time.sleep(60)
 """
 FAKE_CRASH = "#!/bin/sh\necho boom >&2\nexit 3\n"
 FAKE_NO_DATA = "#!/bin/sh\nsleep 60\n"
@@ -21,13 +40,15 @@ def build_zip(tmp: Path, script: str) -> Path:
     path = tmp / "t.zip"
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("Minecraft OneClick/MinecraftOneClick.exe", script)
-        z.writestr("Minecraft OneClick/data/KEEP-THIS-FOLDER-NEXT-TO-THE-EXE.txt", "keep")
+        z.writestr("Minecraft OneClick/metadata/", "")
+        z.writestr("Minecraft OneClick/clusters/", "")
     return path
 
 
-def smoke(zip_path: Path, out: Path, seconds="3"):
+def smoke(zip_path: Path, out: Path, seconds="3", *extra):
     proc = subprocess.run(
-        [sys.executable, "-I", str(TOOLS / "smoke_test.py"), "--zip", str(zip_path), "--out", str(out), "--seconds", seconds],
+        [sys.executable, "-I", str(TOOLS / "smoke_test.py"), "--zip", str(zip_path), "--out", str(out), "--seconds", seconds,
+         *extra],
         capture_output=True, text=True,
     )
     return proc, json.loads((out / "smoke-test-result.json").read_text())
@@ -57,7 +78,59 @@ class SmokeTests(unittest.TestCase):
             tmp = Path(tmp)
             proc, result = smoke(build_zip(tmp, FAKE_NO_DATA), tmp / "out")
             self.assertEqual(proc.returncode, 1)
+            self.assertTrue(any("config/" in f for f in result["failures"]))
+
+    def test_a_data_folder_means_the_old_layout_is_still_in_use(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            proc, result = smoke(build_zip(tmp, FAKE_DATA_FOLDER), tmp / "out")
+            self.assertEqual(proc.returncode, 1)
             self.assertTrue(any("data/" in f for f in result["failures"]))
+
+    def test_copied_folders_that_are_left_alone_and_adopted_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            proc, result = smoke(build_zip(tmp, FAKE_ADOPTER.replace("EXTRA", "")), tmp / "out", "3", "--transferred-folders")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertTrue(result["checks"]["copied_files_untouched"])
+            self.assertTrue(result["checks"]["copied_instances_adopted"])
+            self.assertGreater(result["fixture_files"], 10)
+
+    def test_a_deleted_world_is_a_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            evil = 'os.remove("clusters/Simply Optimized new one (2)/saves/My World/level.dat")'
+            proc, result = smoke(build_zip(tmp, FAKE_ADOPTER.replace("EXTRA", evil)), tmp / "out", "3", "--transferred-folders")
+            self.assertEqual(proc.returncode, 1)
+            self.assertTrue(any("level.dat" in f for f in result["failures"]))
+
+    def test_a_rewritten_library_is_a_failure_but_bookkeeping_is_only_a_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            evil = (
+                'open("metadata/libraries/example/lib/1.0/lib-1.0.jar", "w").write("x")\n'
+                'open("clusters/Simply Optimized new one (2)/.instance.json", "w").write("{}")'
+            )
+            proc, result = smoke(build_zip(tmp, FAKE_ADOPTER.replace("EXTRA", evil)), tmp / "out", "3", "--transferred-folders")
+            self.assertEqual(proc.returncode, 1)
+            self.assertTrue(any("lib-1.0.jar" in f for f in result["failures"]))
+            self.assertFalse(any(".instance.json" in f for f in result["failures"]))
+            self.assertTrue(any(".instance.json" in w for w in result["warnings"]))
+
+    def test_instances_that_were_not_adopted_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            proc, result = smoke(build_zip(tmp, FAKE_OK), tmp / "out", "3", "--transferred-folders")
+            self.assertEqual(proc.returncode, 1)
+            self.assertTrue(any("did not adopt" in f for f in result["failures"]))
+
+    def test_a_second_assets_tree_beside_the_exe_is_a_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            evil = 'os.makedirs("assets/objects", exist_ok=True)'
+            proc, result = smoke(build_zip(tmp, FAKE_ADOPTER.replace("EXTRA", evil)), tmp / "out", "3", "--transferred-folders")
+            self.assertEqual(proc.returncode, 1)
+            self.assertTrue(any("'assets'" in f for f in result["failures"]))
 
     def test_a_zip_without_the_exe_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
