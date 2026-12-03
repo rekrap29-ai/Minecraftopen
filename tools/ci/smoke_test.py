@@ -173,12 +173,14 @@ def all_paths(folder: Path) -> set[str]:
 
 def compare_fixture(before: dict[str, str], after: dict[str, str]) -> tuple[list[str], list[str]]:
     """(failures, warnings). A deleted or rewritten file is a failure; the launcher's own
-    bookkeeping files (names starting with a dot) may be touched, which is only a warning."""
+    bookkeeping files (names starting with a dot, and metadata/caches/) may be touched, which is only a warning."""
     failures: list[str] = []
     warnings: list[str] = []
     for rel, digest in before.items():
         now = after.get(rel)
-        bookkeeping = Path(rel).name.startswith(".")
+        # The launcher refreshes its own downloaded lists in metadata/caches/ (the first CI run
+        # saw it replace caches/versions.json); those are not game or player files.
+        bookkeeping = Path(rel).name.startswith(".") or rel.startswith("metadata/caches/")
         if now is None:
             (warnings if bookkeeping else failures).append(f"{rel} was deleted")
         elif now != digest:

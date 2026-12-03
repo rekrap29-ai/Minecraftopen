@@ -117,6 +117,14 @@ class SmokeTests(unittest.TestCase):
             self.assertFalse(any(".instance.json" in f for f in result["failures"]))
             self.assertTrue(any(".instance.json" in w for w in result["warnings"]))
 
+    def test_a_refreshed_download_cache_is_only_a_warning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            evil = 'open("metadata/caches/versions.json", "w").write("[]")'
+            proc, result = smoke(build_zip(tmp, FAKE_ADOPTER.replace("EXTRA", evil)), tmp / "out", "3", "--transferred-folders")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertTrue(any("caches/versions.json" in w for w in result["warnings"]))
+
     def test_instances_that_were_not_adopted_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
