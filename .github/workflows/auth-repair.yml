@@ -1,0 +1,169 @@
+name: OneClient Auth Repair - build, test, package (Windows x64)
+
+# A separate project from the portable launcher: its own source folder (auth-repair/),
+# its own workflow (this file), its own EXE and its own release (tag auth-repair-*).
+# It never builds, uses or waits for the launcher.
+#
+# What runs: unit tests; a release build for x86_64-pc-windows-msvc; a check that the
+# result is a real Windows x64 program that asks for no administrator rights; then the
+# real EXE is run against Microsoft's servers and against simulated filtering networks.
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'auth-repair/**'
+      - '.github/workflows/auth-repair.yml'
+      - 'LICENSE'
+    tags: ['auth-repair-v*']
+  pull_request:
+    paths:
+      - 'auth-repair/**'
+      - '.github/workflows/auth-repair.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub Release (with the ZIP) when everything passes'
+        type: boolean
+        default: false
+
+concurrency:
+  group: auth-repair-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: '1'
+  PYTHONUTF8: '1'
+
+jobs:
+  build:
+    name: Test, build and check the EXE (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust (stable, x86_64-pc-windows-msvc)
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable branch @ 2026-07-16
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Unit tests
+        run: cargo test --manifest-path auth-repair/Cargo.toml --target x86_64-pc-windows-msvc
+
+      - name: Build (release)
+        run: cargo build --manifest-path auth-repair/Cargo.toml --release --target x86_64-pc-windows-msvc
+
+      - name: Check the EXE exists and is a Windows x64 program
+        run: |
+          exe=auth-repair/target/x86_64-pc-windows-msvc/release/OneClientAuthRepair.exe
+          ls -l "$exe"
+          python auth-repair/ci/package.py --exe "$exe" --out dist \
+            --repo-root . --commit "${GITHUB_SHA}" \
+            --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+
+      # The packaged program, extracted from the ZIP like a user would, run for real
+      - name: Run the extracted EXE (real servers, then simulated filters)
+        run: |
+          mkdir extracted
+          python -c "import zipfile,glob;zipfile.ZipFile(glob.glob('dist/*.zip')[0]).extractall('extracted')"
+          ls -R extracted
+          python auth-repair/ci/e2e.py \
+            --exe "extracted/OneClient Auth Repair/OneClientAuthRepair.exe" \
+            --out e2e-results
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## OneClient Auth Repair"
+            if [ -f dist/package-result.json ]; then
+              echo '```json'; cat dist/package-result.json; echo; echo '```'
+            fi
+            if [ -f e2e-results/e2e-results.json ]; then
+              echo "### End-to-end checks"
+              python - <<'PY'
+          import json
+          for row in json.load(open("e2e-results/e2e-results.json")):
+              print(f"- {'PASS' if row['ok'] else 'FAIL'} {row['check']}")
+          PY
+            fi
+            if [ -f e2e-results/real/OneClientAuthRepair-report.txt ]; then
+              echo "### Report from the real run on this GitHub machine"
+              echo '```'; cat e2e-results/real/OneClientAuthRepair-report.txt; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the ZIP
+        if: always() && hashFiles('dist/*.zip') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: OneClient-Auth-Repair-Windows-x64
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+            dist/package-result.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the end-to-end evidence (reports, results)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: auth-repair-e2e-results
+          path: e2e-results
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Keep the dependency lock file this build resolved
+        if: always() && hashFiles('auth-repair/Cargo.lock') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: auth-repair-Cargo.lock
+          path: auth-repair/Cargo.lock
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    needs: [build]
+    if: ${{ needs.build.result == 'success' && (startsWith(github.ref, 'refs/tags/auth-repair-v') || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: OneClient-Auth-Repair-Windows-x64
+          path: release
+      - name: Source archive (GPL-3.0 requires the source to travel with the program)
+        run: |
+          git archive --format=zip --prefix=OneClientAuthRepair-source/ \
+            -o "release/OneClientAuthRepair-source-${GITHUB_SHA:0:7}.zip" HEAD auth-repair LICENSE
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="auth-repair-build-${GITHUB_RUN_NUMBER}"
+          fi
+          ls -l release
+          gh release create "$tag" release/*.zip release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "OneClient Auth Repair $tag" \
+            --notes "Standalone Windows x64 check of the Microsoft, Xbox and Minecraft sign-in servers. Extract the ZIP and run OneClientAuthRepair.exe. It tells you whether Microsoft's servers or something on your network (a filter, proxy, captive portal, antivirus) is answering, and writes a report. It changes nothing, needs no administrator rights, sends no account details, and does not bypass network restrictions. A separate project from the portable launcher. GPL-3.0-only, source attached."

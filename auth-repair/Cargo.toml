@@ -1,0 +1,32 @@
+# OneClient Auth Repair - a standalone project. The empty [workspace] table below keeps it
+# out of the launcher's Cargo workspace: it builds on its own and shares no source with it.
+[workspace]
+
+[package]
+name = "oneclient_auth_repair"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Checks the Microsoft, Xbox and Minecraft sign-in servers and says what answers"
+license = "GPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "OneClientAuthRepair"
+path = "src/main.rs"
+
+[dependencies]
+# Same TLS stack and system resolver as the launcher, so results match what it sees
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "http2", "system-proxy"] }
+tokio = { version = "1", features = ["rt", "time", "net"] }
+x509-parser = "0.16"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "=0.1.31"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 16
+panic = "abort"
+strip = true
