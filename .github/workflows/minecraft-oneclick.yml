@@ -12,8 +12,15 @@ name: Minecraft OneClick - build, test, package (Windows x64)
 on:
   push:
     branches: [main, master]
+    # A change that only touches the separate auth-repair project does not rebuild the launcher
+    paths-ignore:
+      - 'auth-repair/**'
+      - '.github/workflows/auth-repair.yml'
     tags: ['v*']
   pull_request:
+    paths-ignore:
+      - 'auth-repair/**'
+      - '.github/workflows/auth-repair.yml'
   workflow_dispatch:
     inputs:
       publish:

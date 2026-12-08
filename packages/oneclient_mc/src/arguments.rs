@@ -197,6 +197,43 @@ fn split_custom_args(raw: &str) -> Vec<String> {
     args
 }
 
+/// Who the game is told is playing
+///
+/// An offline session never claims to be a Microsoft one: no Microsoft client id,
+/// no `msa` user type, no access token. Minecraft then treats the player as a
+/// local, unauthenticated one, so there is no Xbox, Realms or online-mode
+/// multiplayer to offer
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionKind {
+    Microsoft,
+    Offline,
+}
+
+impl SessionKind {
+    /// Every value is non-empty on purpose: an empty one would let the next
+    /// option slide into its place in a version that lists its arguments as one string
+    fn access_token<'a>(self, token: &'a str) -> &'a str {
+        match self {
+            Self::Microsoft => token,
+            Self::Offline => "0",
+        }
+    }
+
+    fn client_id(self) -> &'static str {
+        match self {
+            Self::Microsoft => oneclient_common::constants::MICROSOFT_CLIENT_ID,
+            Self::Offline => "0",
+        }
+    }
+
+    fn user_type(self) -> &'static str {
+        match self {
+            Self::Microsoft => "msa",
+            Self::Offline => "legacy",
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn minecraft_arguments(
     args: Option<&[Argument]>,
@@ -204,6 +241,7 @@ pub fn minecraft_arguments(
     access_token: &str,
     username: &str,
     uuid: uuid::Uuid,
+    session: SessionKind,
     version: &str,
     asset_index: &str,
     game_directory: &Path,
@@ -223,6 +261,7 @@ pub fn minecraft_arguments(
                 access_token,
                 username,
                 uuid,
+                session,
                 version,
                 asset_index,
                 game_directory,
@@ -251,6 +290,7 @@ pub fn minecraft_arguments(
                     access_token,
                     username,
                     uuid,
+                    session,
                     version,
                     asset_index,
                     game_directory,
@@ -397,6 +437,7 @@ pub fn parse_minecraft_argument(
     access_token: &str,
     username: &str,
     uuid: uuid::Uuid,
+    session: SessionKind,
     version: &str,
     asset_index: &str,
     game_directory: &Path,
@@ -404,6 +445,7 @@ pub fn parse_minecraft_argument(
     version_type: VersionType,
     resolution: Resolution,
 ) -> McResult<String> {
+    let access_token = session.access_token(access_token);
     Ok(argument
         .replace("${accessToken}", access_token)
         .replace("${auth_access_token}", access_token)
@@ -412,12 +454,9 @@ pub fn parse_minecraft_argument(
         .replace("${auth_xuid}", "0")
         .replace("${auth_uuid}", &uuid.simple().to_string())
         .replace("${uuid}", &uuid.simple().to_string())
-        .replace(
-            "${clientid}",
-            oneclient_common::constants::MICROSOFT_CLIENT_ID,
-        )
+        .replace("${clientid}", session.client_id())
         .replace("${user_properties}", "{}")
-        .replace("${user_type}", "msa")
+        .replace("${user_type}", session.user_type())
         .replace("${version_name}", version)
         .replace("${assets_index_name}", asset_index)
         .replace(
@@ -1208,6 +1247,7 @@ mod tests {
             "token",
             "player",
             uuid::Uuid::nil(),
+            SessionKind::Microsoft,
             "1.8.9",
             "1.8",
             &dir,
@@ -1233,6 +1273,7 @@ mod tests {
             "token",
             "player",
             uuid::Uuid::nil(),
+            SessionKind::Microsoft,
             "1.8.9",
             "1.8",
             &dir,
@@ -1266,6 +1307,7 @@ mod tests {
             "token",
             "player",
             uuid::Uuid::nil(),
+            SessionKind::Microsoft,
             "1.11",
             "1.11",
             &dir,
@@ -1343,5 +1385,90 @@ mod tests {
 
         assert_eq!(args.iter().filter(|a| *a == "--tweakClass").count(), 2);
         assert_eq!(args.iter().filter(|a| *a == "--gameDir").count(), 1);
+    }
+
+    const SESSION_ARGS: &str = r#"["--username", "${auth_player_name}", "--uuid", "${auth_uuid}",
+        "--accessToken", "${auth_access_token}", "--clientId", "${clientid}",
+        "--xuid", "${auth_xuid}", "--userType", "${user_type}"]"#;
+
+    fn session_args(session: SessionKind, token: &str) -> Vec<String> {
+        let game: Vec<interfrost::api::minecraft::Argument> =
+            serde_json::from_str(SESSION_ARGS).unwrap();
+        let dir = std::env::temp_dir();
+        minecraft_arguments(
+            Some(&game),
+            None,
+            token,
+            "Steve",
+            uuid::Uuid::nil(),
+            session,
+            "1.21.11",
+            "29",
+            &dir,
+            &dir,
+            interfrost::api::minecraft::VersionType::Release,
+            Resolution::default(),
+            "amd64",
+        )
+        .unwrap()
+    }
+
+    fn value_of<'a>(args: &'a [String], option: &str) -> &'a str {
+        let at = args.iter().position(|a| a == option).expect(option);
+        &args[at + 1]
+    }
+
+    #[test]
+    fn a_microsoft_session_is_unchanged() {
+        let args = session_args(SessionKind::Microsoft, "real-token");
+        assert_eq!(value_of(&args, "--accessToken"), "real-token");
+        assert_eq!(value_of(&args, "--userType"), "msa");
+        assert_eq!(
+            value_of(&args, "--clientId"),
+            oneclient_common::constants::MICROSOFT_CLIENT_ID
+        );
+    }
+
+    #[test]
+    fn an_offline_session_does_not_claim_to_be_microsoft() {
+        // even if an offline account somehow carried a token, none is passed on
+        let args = session_args(SessionKind::Offline, "must-not-leak");
+        assert_eq!(value_of(&args, "--userType"), "legacy");
+        assert_eq!(value_of(&args, "--accessToken"), "0");
+        assert_eq!(value_of(&args, "--clientId"), "0");
+        assert_eq!(value_of(&args, "--xuid"), "0");
+        assert_eq!(value_of(&args, "--username"), "Steve");
+        let joined = args.join(" ");
+        assert!(!joined.contains("must-not-leak"));
+        assert!(!joined.contains(oneclient_common::constants::MICROSOFT_CLIENT_ID));
+        assert!(!joined.contains("msa"));
+    }
+
+    #[test]
+    fn an_offline_session_keeps_every_option_paired_in_a_legacy_string() {
+        let dir = std::env::temp_dir();
+        let args = minecraft_arguments(
+            None,
+            Some("--username ${auth_player_name} --session ${auth_session} --version ${version_name}"),
+            "",
+            "Steve",
+            uuid::Uuid::nil(),
+            SessionKind::Offline,
+            "1.8.9",
+            "1.8",
+            &dir,
+            &dir,
+            interfrost::api::minecraft::VersionType::Release,
+            Resolution::new(854, 480),
+            "amd64",
+        )
+        .unwrap();
+        assert_eq!(
+            args,
+            [
+                "--username", "Steve", "--session", "0", "--version", "1.8.9", "--width", "854",
+                "--height", "480"
+            ]
+        );
     }
 }

@@ -211,10 +211,45 @@ impl CredentialsStore {
 
 /// A transient failure must keep the existing token discarding it because
 /// Wi-Fi dropped would sign the user out of a working account
+///
+/// A network that answers with its own page (a filter, a captive portal) is the same
+/// situation as one that cannot be reached: Microsoft was not consulted, so nothing says
+/// the saved sign-in is bad. The game still starts, with the token it has
 pub(crate) fn is_transient_auth_error(err: &AuthError) -> bool {
     matches!(
         err,
         AuthError::Minecraft(crate::error::MinecraftAuthError::RequestError { source, .. })
             if source.is_connect() || source.is_timeout()
+    ) || matches!(
+        err,
+        AuthError::Minecraft(crate::error::MinecraftAuthError::InterceptedResponse { .. })
     )
+}
+
+#[cfg(test)]
+mod transient_tests {
+    use super::*;
+    use crate::error::{MinecraftAuthError, MinecraftAuthStep};
+
+    #[test]
+    fn a_filtered_network_keeps_the_saved_sign_in() {
+        let page = AuthError::Minecraft(MinecraftAuthError::InterceptedResponse {
+            step: MinecraftAuthStep::XblAuthenticate,
+            status_code: reqwest::StatusCode::OK,
+            summary: "a page".to_string(),
+        });
+        assert!(is_transient_auth_error(&page));
+    }
+
+    #[test]
+    fn real_refusals_are_not_transient() {
+        let xbox = AuthError::Minecraft(MinecraftAuthError::XboxError {
+            step: MinecraftAuthStep::XstsAuthorize,
+            error_code: 2_148_916_233,
+            message: String::new(),
+            redirect: None,
+        });
+        assert!(!is_transient_auth_error(&xbox));
+        assert!(!is_transient_auth_error(&AuthError::LoginCancelled));
+    }
 }

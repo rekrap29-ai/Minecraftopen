@@ -503,12 +503,22 @@ async fn start(
 
     oneclient_cluster::logs::censor_username(&account.username);
 
+    // An offline account, or a Microsoft one that is signed out and holds no token,
+    // is not told it is a Microsoft session
+    let session = if account.is_offline() || account.access_token.is_empty() {
+        arguments::SessionKind::Offline
+    } else {
+        arguments::SessionKind::Microsoft
+    };
+    tracing::info!(cluster_id, ?session, "launching with this session kind");
+
     let mut mc_args = arguments::minecraft_arguments(
         arg_map.get(&ArgumentType::Game).map(Vec::as_slice),
         version_info.minecraft_arguments.as_deref(),
         &account.access_token,
         &account.username,
         account.id,
+        session,
         &version.id,
         &version_info.asset_index.id,
         &cwd,

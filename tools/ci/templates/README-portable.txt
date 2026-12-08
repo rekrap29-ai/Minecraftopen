@@ -22,6 +22,22 @@ FIRST START (unavoidable, one time)
    disk space, and only happens when a file is missing.
 3. Press Play once. From then on, starting the EXE launches that instance.
 
+OFFLINE ACCOUNT (play without being signed in right now)
+--------------------------------------------------------
+Settings -> Accounts -> "Add offline": type any username (3-16 letters, digits or
+underscores), add it, make it the active account, press Play.
+
+* It needs ONE earlier Microsoft sign-in on this launcher. That sign-in is how the
+  launcher knows Minecraft: Java Edition is owned; offline accounts are not a way
+  around the licence. Sign in once where sign-in works (for example at home); the
+  account entry stays in the  config  folder, so after that the whole folder can
+  be taken anywhere and played offline.
+* It is honest about being offline: the game is told "legacy" user type and no
+  Microsoft token, so there is no Xbox, no Realms and no servers that verify
+  accounts. Singleplayer and offline-mode (cracked-allowed) servers only.
+* It uses the game files that are already in  metadata  - nothing is downloaded
+  for a version that is already complete.
+
 PORTABLE = EVERYTHING LIVES IN THIS FOLDER
 ------------------------------------------
 Beside the EXE:
@@ -77,6 +93,12 @@ TROUBLESHOOTING
   code-signed (certificates cost money). Click "More info" -> "Run anyway".
   If Windows blocks files from a downloaded ZIP, right-click the ZIP ->
   Properties -> Unblock, then extract it again.
+* Sign-in fails with "... answered with a web page ..." (or "status 200 OK" and
+  "<!doctype html>"): a web filter, proxy or captive portal on your network is
+  answering instead of Microsoft's servers. That is a network rule, not a
+  problem with your account or this launcher, and the launcher does not try to
+  get around it. Run OneClientAuthRepair.exe (separate download) for a report to
+  give to whoever manages the network, or sign in on a network where it is allowed.
 * Logs: config\logs
 * Nothing happens at start: make sure the folder is NOT inside a read-only
   location (such as a ZIP viewer's temporary folder); extract it first.

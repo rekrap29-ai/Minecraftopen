@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use super::data::{AccountKind, BrowserLogin, DeviceCodeLogin, LoginPageCopy, MinecraftAccount};
 use super::error::{MinecraftAuthError, MinecraftAuthStep, friendly_xbox_error};
+use super::response_kind::{BodyKind, host_is_expected, inspect_body, shorten};
 use oneclient_common::constants::{MICROSOFT_CLIENT_ID, MINECRAFT_SCOPES};
 use oneclient_common::escape_markup;
 
@@ -413,7 +414,8 @@ async fn poll_device_token(
             source,
         })?;
 
-        let status = res.status();
+        let meta = ResponseMeta::of(&res);
+        let status = meta.status;
         let text = res
             .text()
             .await
@@ -421,6 +423,10 @@ async fn poll_device_token(
                 step: MinecraftAuthStep::DeviceCodePoll,
                 source,
             })?;
+
+        if let Some(err) = interception(&meta, &text, MinecraftAuthStep::DeviceCodePoll) {
+            return Err(err);
+        }
 
         if status.is_success() {
             let raw: MsaTokenResponse = serde_json::from_str(&text).map_err(|source| {
@@ -488,7 +494,8 @@ async fn refresh_msa_token(
         source,
     })?;
 
-    let status = res.status();
+    let meta = ResponseMeta::of(&res);
+    let status = meta.status;
     let text = res
         .text()
         .await
@@ -496,6 +503,10 @@ async fn refresh_msa_token(
             step: MinecraftAuthStep::RefreshToken,
             source,
         })?;
+
+    if let Some(err) = interception(&meta, &text, MinecraftAuthStep::RefreshToken) {
+        return Err(err);
+    }
 
     if status.is_client_error()
         && let Ok(err) = serde_json::from_str::<OAuthErrorResponse>(&text)
@@ -505,7 +516,7 @@ async fn refresh_msa_token(
         return Err(MinecraftAuthError::RefreshTokenRevoked { error: err.error });
     }
 
-    parse_json_text(status, text, MinecraftAuthStep::RefreshToken).map(MsaToken::from_response)
+    parse_json_text(&meta, text, MinecraftAuthStep::RefreshToken).map(MsaToken::from_response)
 }
 
 /// `invalid_grant` covers expired revoked and password-changed tokens
@@ -795,24 +806,121 @@ fn check_xbox_error(
     })
 }
 
+/// What an answer says about where it came from
+struct ResponseMeta {
+    status: reqwest::StatusCode,
+    /// Host of the final URL, after any redirects
+    final_host: Option<String>,
+    content_type: Option<String>,
+}
+
+impl ResponseMeta {
+    fn of(res: &reqwest::Response) -> Self {
+        Self {
+            status: res.status(),
+            final_host: res.url().host_str().map(str::to_ascii_lowercase),
+            content_type: res
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned),
+        }
+    }
+}
+
+/// `Some` when the answer cannot have come from the sign-in service
+///
+/// Microsoft's sign-in endpoints reply in JSON, errors included. A page where
+/// that JSON belongs, or any non-JSON answer from another site, means something
+/// on the network path replied in their place. An HTML error page with an error
+/// status from the right host is left alone: a busy Microsoft front door does
+/// send those, and the caller reports them as a service error
+fn interception(
+    meta: &ResponseMeta,
+    text: &str,
+    step: MinecraftAuthStep,
+) -> Option<MinecraftAuthError> {
+    let facts = inspect_body(text, meta.content_type.as_deref());
+    let off_site = meta
+        .final_host
+        .as_deref()
+        .is_some_and(|host| !host_is_expected(host, step.expected_domains()));
+    let page = facts.kind == BodyKind::Html;
+
+    let replaced = (page && (meta.status.is_success() || off_site))
+        || (off_site && facts.kind != BodyKind::Json);
+    if !replaced {
+        return None;
+    }
+
+    let what = if page {
+        "a web page"
+    } else {
+        "something that is not sign-in data"
+    };
+    let mut detail = vec![format!("HTTP {}", meta.status.as_u16())];
+    if let Some(content_type) = &meta.content_type {
+        detail.push(format!("content type {}", shorten(content_type, 60)));
+    }
+    if let Some(title) = &facts.page_title {
+        detail.push(format!("page title \"{title}\""));
+    }
+    if off_site && let Some(host) = &meta.final_host {
+        detail.push(format!("redirected to {host}"));
+    }
+    if facts.mentions_blocking {
+        detail.push("the page talks about blocking".to_string());
+    }
+
+    let summary = format!(
+        "{service} did not answer with sign-in data during step {step:?}: it received {what} ({detail}). \
+         Microsoft's sign-in servers do not reply like this, so something between this computer and \
+         Microsoft - a web filter, proxy, captive portal or security software - most likely answered \
+         instead. This is a network problem, not a problem with your account.",
+        service = step.service(),
+        detail = detail.join(", "),
+    );
+
+    tracing::warn!(
+        sentry = false,
+        ?step,
+        status = %meta.status,
+        host = ?meta.final_host,
+        title = ?facts.page_title,
+        body_start = %shorten(&text.split_whitespace().collect::<Vec<_>>().join(" "), 200),
+        "sign-in request was answered by something other than the sign-in service"
+    );
+
+    Some(MinecraftAuthError::InterceptedResponse {
+        step,
+        status_code: meta.status,
+        summary,
+    })
+}
+
 async fn parse_json_response<T: for<'de> Deserialize<'de>>(
     res: reqwest::Response,
     step: MinecraftAuthStep,
 ) -> Result<T, MinecraftAuthError> {
-    let status = res.status();
+    let meta = ResponseMeta::of(&res);
     let text = res
         .text()
         .await
         .map_err(|source| MinecraftAuthError::RequestError { step, source })?;
 
-    parse_json_text(status, text, step)
+    parse_json_text(&meta, text, step)
 }
 
 fn parse_json_text<T: for<'de> Deserialize<'de>>(
-    status: reqwest::StatusCode,
+    meta: &ResponseMeta,
     text: String,
     step: MinecraftAuthStep,
 ) -> Result<T, MinecraftAuthError> {
+    if let Some(err) = interception(meta, &text, step) {
+        return Err(err);
+    }
+
+    let status = meta.status;
     if !status.is_success() {
         tracing::error!(sentry = false, ?step, %status, body = %text, "MSA endpoint returned a non-success status");
     }
@@ -826,7 +934,7 @@ fn parse_json_text<T: for<'de> Deserialize<'de>>(
         } else {
             MinecraftAuthError::DeserializeError {
                 step,
-                raw: text,
+                raw: shorten(&text, 300),
                 source,
                 status_code: status,
             }
@@ -854,4 +962,155 @@ where
     }
 
     resp
+}
+
+#[cfg(test)]
+mod interception_tests {
+    use reqwest::StatusCode;
+
+    use super::*;
+
+    fn meta(status: u16, host: &str, content_type: Option<&str>) -> ResponseMeta {
+        ResponseMeta {
+            status: StatusCode::from_u16(status).unwrap(),
+            final_host: Some(host.to_string()),
+            content_type: content_type.map(str::to_string),
+        }
+    }
+
+    const BLOCK_PAGE: &str = "<!doctype html><html><head><title>Site Blocked</title></head>\
+                              <body>This site is blocked by your web filter.</body></html>";
+
+    /// The failure from the bug report: HTTP 200, body starting `<!doctype html>`
+    #[test]
+    fn a_page_with_status_200_at_the_xbox_step_is_interception() {
+        let res: Result<XboxTokenResponse, _> = parse_json_text(
+            &meta(200, "user.auth.xboxlive.com", Some("text/html; charset=utf-8")),
+            BLOCK_PAGE.to_string(),
+            MinecraftAuthStep::XblAuthenticate,
+        );
+        let err = res.unwrap_err();
+        let MinecraftAuthError::InterceptedResponse {
+            step,
+            status_code,
+            summary,
+        } = &err
+        else {
+            panic!("expected InterceptedResponse, got {err:?}");
+        };
+        assert_eq!(*step, MinecraftAuthStep::XblAuthenticate);
+        assert_eq!(*status_code, StatusCode::OK);
+        assert!(summary.contains("Xbox Live"), "{summary}");
+        assert!(summary.contains("Site Blocked"), "{summary}");
+        assert!(summary.contains("network problem"), "{summary}");
+        // the page itself is never dumped into the message
+        assert!(!summary.contains("<html"), "{summary}");
+    }
+
+    #[test]
+    fn interception_is_not_blamed_on_the_clock_or_the_account() {
+        let err = interception(
+            &meta(200, "user.auth.xboxlive.com", Some("text/html")),
+            BLOCK_PAGE,
+            MinecraftAuthStep::XblAuthenticate,
+        )
+        .unwrap();
+        let guidance = crate::diagnose_auth_error(&err).unwrap();
+        assert!(guidance.what_happened.contains("web filter"));
+        assert!(!guidance.what_happened.to_lowercase().contains("clock"));
+        let steps = guidance.steps_to_fix.join("\n").to_lowercase();
+        assert!(steps.contains("administrator"));
+        assert!(!steps.contains("hotspot"));
+        assert!(!steps.contains("warp"));
+    }
+
+    #[test]
+    fn a_json_error_from_xbox_is_a_service_error_not_interception() {
+        let body = r#"{"Identity":"0","XErr":2148916233,"Message":"","Redirect":"https://start.ui.xboxlive.com/CreateAccount"}"#;
+        assert!(
+            interception(
+                &meta(401, "xsts.auth.xboxlive.com", Some("application/json")),
+                body,
+                MinecraftAuthStep::XstsAuthorize,
+            )
+            .is_none()
+        );
+
+        let res: Result<XboxTokenResponse, _> = parse_json_text(
+            &meta(401, "xsts.auth.xboxlive.com", Some("application/json")),
+            body.to_string(),
+            MinecraftAuthStep::XstsAuthorize,
+        );
+        assert_eq!(res.unwrap().x_err, 2_148_916_233);
+    }
+
+    #[test]
+    fn a_microsoft_html_error_page_stays_a_service_error() {
+        // A busy front door answers 502/503 with HTML from the right host
+        let res: Result<XboxTokenResponse, _> = parse_json_text(
+            &meta(503, "login.microsoftonline.com", Some("text/html")),
+            "<html><head><title>Service Unavailable</title></head></html>".to_string(),
+            MinecraftAuthStep::RefreshToken,
+        );
+        assert!(matches!(
+            res.unwrap_err(),
+            MinecraftAuthError::ServiceError { status_code, .. } if status_code == StatusCode::SERVICE_UNAVAILABLE
+        ));
+    }
+
+    #[test]
+    fn an_answer_from_another_site_is_interception_whatever_the_status() {
+        let err = interception(
+            &meta(403, "blocked.school.example", Some("text/html")),
+            BLOCK_PAGE,
+            MinecraftAuthStep::XblAuthenticate,
+        )
+        .expect("a page from another host is not Xbox");
+        assert!(err.to_string().contains("redirected to blocked.school.example"));
+
+        // ... and a plain-text answer from another host, too
+        assert!(
+            interception(
+                &meta(200, "10.0.0.1", Some("text/plain")),
+                "Login required",
+                MinecraftAuthStep::MinecraftToken,
+            )
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn a_genuine_answer_is_left_alone() {
+        let ok = r#"{"IssueInstant":"2026-12-08T00:00:00Z","Token":"abc","DisplayClaims":{"xui":[{"uhs":"1"}]}}"#;
+        let token: XboxTokenResponse = parse_json_text(
+            &meta(200, "user.auth.xboxlive.com", Some("application/json")),
+            ok.to_string(),
+            MinecraftAuthStep::XblAuthenticate,
+        )
+        .unwrap();
+        assert_eq!(token.token.as_deref(), Some("abc"));
+
+        // an empty 200 is still a decode problem, not a page
+        let empty: Result<XboxTokenResponse, _> = parse_json_text(
+            &meta(200, "user.auth.xboxlive.com", None),
+            String::new(),
+            MinecraftAuthStep::XblAuthenticate,
+        );
+        assert!(matches!(
+            empty.unwrap_err(),
+            MinecraftAuthError::DeserializeError { .. }
+        ));
+    }
+
+    #[test]
+    fn long_undecodable_bodies_are_shortened_in_the_error() {
+        let junk = "x".repeat(5000);
+        let err = parse_json_text::<XboxTokenResponse>(
+            &meta(200, "user.auth.xboxlive.com", Some("application/json")),
+            junk,
+            MinecraftAuthStep::XblAuthenticate,
+        )
+        .unwrap_err();
+        assert!(err.to_string().len() < 700, "{}", err.to_string().len());
+    }
 }

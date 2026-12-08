@@ -7,6 +7,7 @@ mod diagnostics;
 mod error;
 mod msa;
 mod offline;
+mod response_kind;
 mod service;
 mod store;
 

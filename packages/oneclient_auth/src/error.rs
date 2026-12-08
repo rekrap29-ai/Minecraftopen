@@ -15,6 +15,38 @@ pub enum MinecraftAuthStep {
     MinecraftProfile,
 }
 
+impl MinecraftAuthStep {
+    /// The service this step talks to, in words a player would recognise
+    #[must_use]
+    pub fn service(self) -> &'static str {
+        match self {
+            Self::DeviceCodeRequest
+            | Self::DeviceCodePoll
+            | Self::AuthCodeExchange
+            | Self::RefreshToken => "Microsoft sign-in",
+            Self::XblAuthenticate | Self::XstsAuthorize => "Xbox Live",
+            Self::MinecraftToken | Self::MinecraftEntitlements | Self::MinecraftProfile => {
+                "Minecraft services"
+            }
+        }
+    }
+
+    /// Domains a genuine answer to this step comes from
+    #[must_use]
+    pub fn expected_domains(self) -> &'static [&'static str] {
+        match self {
+            Self::DeviceCodeRequest
+            | Self::DeviceCodePoll
+            | Self::AuthCodeExchange
+            | Self::RefreshToken => &["microsoftonline.com", "live.com", "microsoft.com"],
+            Self::XblAuthenticate | Self::XstsAuthorize => &["xboxlive.com"],
+            Self::MinecraftToken | Self::MinecraftEntitlements | Self::MinecraftProfile => {
+                &["minecraftservices.com", "minecraft.net"]
+            }
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum MinecraftAuthError {
     #[error("failed to serialize JSON during MSA step {step:?}: {source}")]
@@ -60,6 +92,16 @@ pub enum MinecraftAuthError {
     BrowserLoginNotFound,
     #[error("browser authorization failed: {error}")]
     BrowserAuthorizationFailed { error: String },
+    /// A web page (or an answer from another site) arrived where the sign-in
+    /// service's JSON should have. Microsoft's sign-in endpoints do not do this,
+    /// so something on the network path replied instead: a web filter, proxy,
+    /// captive portal or security software. `summary` is the whole message
+    #[error("{summary}")]
+    InterceptedResponse {
+        step: MinecraftAuthStep,
+        status_code: reqwest::StatusCode,
+        summary: String,
+    },
     #[error("failed to read user hash from Xbox token")]
     HashError,
     #[error("{message}")]

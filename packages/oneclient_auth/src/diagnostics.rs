@@ -30,6 +30,10 @@ pub fn diagnose_auth_error(err: &MinecraftAuthError) -> Option<AuthErrorGuidance
             guidance_for_service_error(*step, *status_code)
         }
 
+        MinecraftAuthError::InterceptedResponse { step, .. } => {
+            Some(intercepted_guidance(*step))
+        }
+
         MinecraftAuthError::DeserializeError { step, .. } => guidance_for_step(*step),
 
         MinecraftAuthError::RequestError { source, .. } => {
@@ -47,6 +51,32 @@ pub fn diagnose_auth_error(err: &MinecraftAuthError) -> Option<AuthErrorGuidance
         )),
 
         _ => None,
+    }
+}
+
+/// A page arrived where the sign-in service's data belongs. Names the network
+/// as the cause without pointing at the player's account, and without suggesting
+/// ways around a filter that someone else is entitled to run
+fn intercepted_guidance(step: MinecraftAuthStep) -> AuthErrorGuidance {
+    let what_happened = format!(
+        "{} did not answer. Something between this computer and Microsoft replied with a web page instead - \
+         usually a web filter or proxy on a school or workplace network, a captive portal (a network that wants \
+         you to log in first), or security software. Your Microsoft account and OneClient are not the problem, \
+         and retrying on this network will give the same result.",
+        step.service()
+    );
+    AuthErrorGuidance {
+        what_happened,
+        steps_to_fix: [
+            "On a school or workplace network: the network's filter is blocking Xbox sign-in (xboxlive.com). Ask the network administrator whether Minecraft sign-in is permitted. OneClient does not try to get around network filters",
+            "On a network that asks you to log in or accept terms first, do that in a browser, then try again",
+            "On your own computer: turn off HTTPS/SSL scanning in your antivirus, disable any VPN or proxy, and check your hosts file for entries for xboxlive.com",
+            "OneClientAuthRepair.exe (a separate download) checks each sign-in server and writes a report that shows exactly what answered; give it to the administrator if you need to ask for access",
+            "Playing on an offline account does not need these servers (it needs one earlier Microsoft sign-in on this launcher)",
+        ]
+        .iter()
+        .map(|step| (*step).to_string())
+        .collect(),
     }
 }
 
@@ -217,6 +247,14 @@ pub fn preview_samples() -> Vec<AuthErrorSample> {
                 status_code: StatusCode::FORBIDDEN,
             },
         ),
+        (
+            "Filter page instead of Xbox answer",
+            MinecraftAuthError::InterceptedResponse {
+                step: XblAuthenticate,
+                status_code: StatusCode::OK,
+                summary: "Xbox Live did not answer with sign-in data during step XblAuthenticate: it received a web page (HTTP 200, content type text/html, page title \"Site Blocked\").".to_string(),
+            },
+        ),
         ("No Xbox profile", xerr(2_148_916_233)),
         ("Region blocked", xerr(2_148_916_235)),
         ("Child account", xerr(2_148_916_238)),
@@ -312,7 +350,7 @@ fn network_guidance(failure: NetworkFailure) -> AuthErrorGuidance {
             &[
                 "Turn off HTTPS/SSL scanning in your antivirus (often called \"encrypted connection scanning\", \"web shield\", or \"SSL interception\")",
                 "Temporarily disable your VPN or proxy and try signing in again",
-                "If you are on a school or workplace network, try a home network or phone hotspot to confirm",
+                "On a school or workplace network the filter is managed by the administrator: ask them whether Microsoft and Minecraft sign-in is allowed. OneClient does not try to get around network filters",
                 "Check that your system date, time, and time zone are correct",
             ],
         ),
@@ -321,7 +359,7 @@ fn network_guidance(failure: NetworkFailure) -> AuthErrorGuidance {
             &[
                 "Turn off HTTPS/SSL scanning in your antivirus and try signing in again",
                 "Temporarily disable your VPN or proxy software",
-                "If you are on a school or workplace network, try a home network or phone hotspot to confirm",
+                "On a school or workplace network the filter is managed by the administrator: ask them whether Microsoft and Minecraft sign-in is allowed",
                 "Make sure OneClient is up to date",
             ],
         ),
@@ -331,7 +369,7 @@ fn network_guidance(failure: NetworkFailure) -> AuthErrorGuidance {
                 "Check that your internet connection is working",
                 "Temporarily disable your VPN or proxy and try signing in again",
                 "Check your hosts file for entries blocking Microsoft or Minecraft domains",
-                "Try a different DNS server, such as Cloudflare (1.1.1.1) or Google (8.8.8.8)",
+                "On your own computer, try a different DNS server, such as Cloudflare (1.1.1.1) or Google (8.8.8.8). On a school or workplace network, DNS is managed by the administrator",
                 "Restart OneClient and try signing in again",
             ],
         ),
@@ -341,8 +379,8 @@ fn network_guidance(failure: NetworkFailure) -> AuthErrorGuidance {
                 "Restart OneClient and try signing in again",
                 "Check that your internet connection is working",
                 "Allow OneClient through your firewall, antivirus, proxy, VPN, and hosts file rules",
-                "Try a different network, or temporarily disable VPN/proxy software if you use one",
-                "If routing or DNS is the issue, a service like Cloudflare WARP can sometimes help",
+                "Temporarily disable VPN/proxy software if you use one on your own computer",
+                "On a school or workplace network, ask the administrator whether Microsoft, Xbox and Minecraft sign-in servers are allowed",
             ],
         ),
     }

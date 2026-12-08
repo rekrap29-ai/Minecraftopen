@@ -25,6 +25,26 @@ A build without `--features portable` behaves like upstream OneClient.
 | Minimal UI while playing | New installs default to the existing "hide while playing" launcher behaviour: the launcher window closes once the game is running and returns when the game exits. Implemented as a `portable` Cargo feature on `oneclient_core` (forwarded from `oneclient_app`) that changes only the default of `LauncherSettings::launch_behaviour`; players can change it in Settings (`oneclient_core/Cargo.toml`, `oneclient_core/src/settings/launcher.rs`, `oneclient_app/Cargo.toml`). |
 | Branding | Window title / tray tooltip "Minecraft OneClick"; Windows file properties "Minecraft OneClick" / `MinecraftOneClick.exe` (`constants.rs`, `build.rs`). |
 
+## Changes dated 2026-12-08
+
+| Area | Change |
+|---|---|
+| Offline session identity | An offline account (and a Microsoft account that is signed out and holds no token) is no longer launched as a Microsoft session. `arguments::SessionKind` makes the game receive `userType legacy`, access token `0`, client id `0` and xuid `0` instead of `msa` and OneClient's Microsoft client id, so an offline player is never presented as an authenticated one. Microsoft sessions are unchanged. (`oneclient_mc/src/arguments.rs`, `oneclient_core/src/game/launch.rs`) |
+| Offline dialog text | The "Add offline" dialog says what offline play cannot do (no Xbox, Realms or account-checking servers) and the Microsoft-first requirement now explains itself (`en_us.json`, `settings/accounts.rs`). The requirement itself - one earlier Microsoft sign-in before offline accounts can be added - is upstream's and is kept: it is what ties offline play to a licensed game. |
+| Sign-in diagnostics | A web page (or any non-JSON answer from another site) where a Microsoft, Xbox or Minecraft sign-in endpoint's JSON belongs is now reported as `MinecraftAuthError::InterceptedResponse` - "something on the network answered" - instead of a JSON decoding error that was explained as a clock problem. The page is summarised (status, content type, title, redirect host), never dumped into the message. A Microsoft HTML error page with an error status from the right host stays a service error. (`oneclient_auth/src/response_kind.rs` new, `msa.rs`, `error.rs`, `diagnostics.rs`) |
+| Network advice | The sign-in help no longer suggests a phone hotspot or Cloudflare WARP to get around a network; on school or workplace networks it points to the network's administrator. |
+| Saved sign-in on a filtered network | A filter's page during token renewal now keeps the saved sign-in, as an unreachable network already did, so a lapsed token no longer blocks launching (`store.rs::is_transient_auth_error`). |
+
+New tests: `response_kind` (10), `msa::interception_tests` (7), `store::transient_tests` (2),
+`arguments` offline-session tests (3).
+
+### Separate project: `auth-repair/`
+
+`OneClientAuthRepair.exe`, a standalone diagnostic that checks the sign-in servers and reports
+whether Microsoft or something on the network answers. Own Cargo workspace, own workflow
+(`.github/workflows/auth-repair.yml`), own release tag (`auth-repair-*`); it shares no source with
+the launcher and the launcher does not depend on it. See `auth-repair/README.md`.
+
 ## Tests added
 
 * `autolaunch.rs` - opt-out flags, explicit-request precedence, terms/onboarding gating.

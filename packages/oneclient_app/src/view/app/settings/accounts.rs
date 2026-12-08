@@ -351,6 +351,11 @@ fn offline_dialog(
                                         .color(colors::fg_secondary()),
                                 ),
                         )
+                        .child(hint_line(
+                            IconType::InfoCircle,
+                            t("oneclient.settings.accounts.offline.limits").to_string(),
+                            colors::fg_secondary(),
+                        ))
                         .map(error, |el, msg| {
                             el.child(hint_line(IconType::AlertTriangle, msg, colors::danger()))
                         })

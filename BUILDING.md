@@ -65,3 +65,13 @@ python -I -m unittest discover -s tools/ci/tests -v
 The EXE is not code-signed, so Windows SmartScreen may warn on first run
 (**More info -> Run anyway**). Signing needs a paid certificate; the release page publishes SHA-256
 sums instead.
+
+## The separate Auth Repair program
+
+`OneClientAuthRepair.exe` (folder `auth-repair/`) has its own workflow,
+`.github/workflows/auth-repair.yml`, and its own downloads. It builds in about ten minutes, runs its
+unit tests, then runs the real EXE from the packaged ZIP against Microsoft's servers and against
+simulated filtering networks served from the build machine. A commit that only touches
+`auth-repair/` does not rebuild the launcher, and the other way round. **Actions -> OneClient Auth
+Repair -> Run workflow** with *Publish a GitHub Release* ticked puts the ZIP under **Releases**
+(tag `auth-repair-build-N`).
