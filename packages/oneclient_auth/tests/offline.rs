@@ -50,6 +50,9 @@ async fn offline_only_store_resolves_it_as_the_default_account() {
 
     let mut store = CredentialsStore::default();
     let offline = store.add_offline_account("Steve".into()).unwrap();
+    // Set up front: resolving an unset default saves to the one directory every test in
+    // this file shares, which would race the tests that reload auth.json from it
+    store.default_user = Some(offline.id);
 
     let default = store
         .default_account()
