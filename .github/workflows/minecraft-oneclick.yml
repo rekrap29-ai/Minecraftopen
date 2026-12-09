@@ -117,9 +117,12 @@ jobs:
         shell: bash
         run: |
           cargo test --locked -p oneclient_app --features portable --lib -- \
-            autolaunch:: utils::tests cli::tests ipc::
+            autolaunch:: utils::tests cli::tests ipc:: i18n::
           cargo test --locked -p oneclient_core --features portable --lib -- preflight::
           cargo test --locked -p oneclient_common --lib -- paths::
+          # Offline sessions and sign-in handling: these must compile and pass, not just build
+          cargo test --locked -p oneclient_mc --lib -- arguments::
+          cargo test --locked -p oneclient_auth
 
       # Informational: the whole upstream suite. Failures here are listed in the
       # job summary but do not block the build (some upstream tests need network
