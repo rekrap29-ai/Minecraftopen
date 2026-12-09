@@ -22,13 +22,15 @@ Details, first-start steps and troubleshooting are in the ZIP's `README.txt`
 | Every start after the first | launches the last played instance straight away |
 | `MinecraftOneClick.exe --no-autolaunch` | opens the full launcher instead |
 | Where is everything? | `metadata/` (game files), `clusters/` (instances) and `config/` (settings, sign-in) next to the EXE - copy the folder, copy your setup. An OneClient `metadata` + `clusters` folder from another PC can be dropped in as it is |
-| First start (once) | Microsoft sign-in with the account that owns Minecraft, then the official game files and a Java runtime are downloaded |
+| First start (once) | Choose Microsoft sign-in (the account that owns Minecraft) or an offline account. Official game files and a Java runtime are downloaded only if they are not already in `metadata/` |
 
 ## Offline account
 
-Settings -> Accounts -> **Add offline**: any username, then play. It is an honest offline session
-(no Xbox, no Realms, no account-checking servers) and needs one earlier Microsoft sign-in on the
-launcher, which is how ownership of the game is established. Details in the ZIP's `README.txt`.
+On the first start, the Account step offers **Use offline account**: pick any username and carry on
+without signing in to Microsoft. Later: Settings -> Accounts -> **Add offline**. It is an honest local
+session (no Xbox, no Realms, no account-checking servers) and it does **not** check that you own
+Minecraft: Java Edition - use it only with a copy you own. Signing in with Microsoft stays available
+and is needed for anything that checks accounts. Details in the ZIP's `README.txt`.
 
 ## Sign-in fails with "status 200 OK ... `<!doctype html>`"?
 

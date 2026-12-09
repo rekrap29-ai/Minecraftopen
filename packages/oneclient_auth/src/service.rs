@@ -386,10 +386,6 @@ impl AuthService {
             Err(err) => return Err(err),
         };
 
-        if account.is_offline() && !self.has_microsoft_account().await {
-            return Err(AuthError::OfflineRequiresMicrosoft);
-        }
-
         Ok(account)
     }
 
@@ -448,6 +444,34 @@ mod tests {
                 message: String::new(),
             },
         }
+    }
+
+    #[tokio::test]
+    async fn an_offline_only_store_launches_without_any_microsoft_account() {
+        let (events, _rx) = EventBus::channel();
+        let offline = crate::offline::offline_account("Steve".to_string());
+        let id = offline.id;
+
+        // The default is set up front so reading it never has to save to disk
+        let mut store = CredentialsStore::default();
+        store.users.insert(id, offline);
+        store.default_user = Some(id);
+
+        let net = RequestClient::new(NetConfig::default()).expect("net client");
+        let service = AuthService::with_store(store, net, events);
+
+        assert!(!service.has_microsoft_account().await);
+
+        let account = service
+            .default_account_for_launch()
+            .await
+            .expect("an offline account needs no Microsoft sign-in to launch")
+            .expect("the offline account is the default");
+
+        assert!(account.is_offline());
+        assert_eq!(account.id, crate::offline::offline_uuid("Steve"));
+        assert!(account.access_token.is_empty(), "no token is made up");
+        assert!(account.refresh_token.is_empty());
     }
 
     #[tokio::test]

@@ -13,28 +13,34 @@ Start MinecraftOneClick.exe. That's it - there is nothing to install.
 
 FIRST START (unavoidable, one time)
 -----------------------------------
-1. Sign in with the Microsoft account that owns Minecraft: Java Edition.
-   Minecraft OneClick does not bypass or fake ownership checks - without a
-   licensed account the game will not start.
+1. On the Account step choose ONE of:
+   - "Add Account": sign in with the Microsoft account that owns Minecraft: Java
+     Edition. Needed for anything that checks accounts (online servers, Realms).
+   - "Use offline account": type any username and carry on without signing in.
+     See OFFLINE ACCOUNT below for exactly what that does and does not give you.
 2. Accept the terms, pick what to play. Minecraft OneClick then downloads the
    official game files (client, libraries, assets) from Mojang/Microsoft and
    a Java runtime. This needs an internet connection and several hundred MB of
    disk space, and only happens when a file is missing.
 3. Press Play once. From then on, starting the EXE launches that instance.
 
-OFFLINE ACCOUNT (play without being signed in right now)
---------------------------------------------------------
-Settings -> Accounts -> "Add offline": type any username (3-16 letters, digits or
-underscores), add it, make it the active account, press Play.
+OFFLINE ACCOUNT (play without signing in to Microsoft)
+------------------------------------------------------
+First start: Account step -> "Use offline account". Later: Settings -> Accounts ->
+"Add offline". Type any username (3-16 letters, digits or underscores), add it,
+make sure it is the active account, press Play.
 
-* It needs ONE earlier Microsoft sign-in on this launcher. That sign-in is how the
-  launcher knows Minecraft: Java Edition is owned; offline accounts are not a way
-  around the licence. Sign in once where sign-in works (for example at home); the
-  account entry stays in the  config  folder, so after that the whole folder can
-  be taken anywhere and played offline.
+* It does NOT need a Microsoft sign-in, and it does NOT check, prove or claim that
+  you own Minecraft: Java Edition. Use it only with a copy of the game you own.
+  Nothing is faked: no token, no Xbox identity, no entitlement is made up.
 * It is honest about being offline: the game is told "legacy" user type and no
   Microsoft token, so there is no Xbox, no Realms and no servers that verify
-  accounts. Singleplayer and offline-mode (cracked-allowed) servers only.
+  accounts. Singleplayer and offline-mode servers only. The player id is the
+  standard offline one derived from the name, so worlds and inventories belong to
+  that exact name - another name is a different player.
+* Microsoft sign-in stays available (Settings -> Accounts -> "Add Microsoft"). You
+  can have both kinds of account and switch between them. The account list is kept
+  in the  config  folder.
 * It uses the game files that are already in  metadata  - nothing is downloaded
   for a version that is already complete.
 

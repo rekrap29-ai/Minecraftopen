@@ -170,9 +170,6 @@ pub enum AuthError {
     #[error("sign-in was cancelled")]
     LoginCancelled,
 
-    #[error("offline mode requires at least one Microsoft account to be signed in")]
-    OfflineRequiresMicrosoft,
-
     #[error("invalid offline username: {reason}")]
     InvalidOfflineUsername { reason: String },
 

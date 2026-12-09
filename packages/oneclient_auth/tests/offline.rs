@@ -28,13 +28,53 @@ fn offline_uuid_matches_vanilla_algorithm() {
 }
 
 #[tokio::test]
-async fn offline_account_blocked_without_microsoft() {
+async fn offline_account_can_be_the_first_account() {
     isolate_launcher_dir();
 
     let mut store = CredentialsStore::default();
-    let err = store.add_offline_account("Steve".into()).unwrap_err();
+    assert!(!store.has_microsoft_account());
 
-    assert!(err.to_string().contains("Microsoft"));
+    let offline = store
+        .add_offline_account("Steve".into())
+        .expect("a first-run offline account needs no Microsoft sign-in");
+
+    assert_eq!(offline.kind, AccountKind::Offline);
+    assert_eq!(offline.id, offline_uuid("Steve"));
+    assert!(offline.access_token.is_empty(), "no token is ever invented");
+    assert!(offline.refresh_token.is_empty());
+}
+
+#[tokio::test]
+async fn offline_only_store_resolves_it_as_the_default_account() {
+    isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+    let offline = store.add_offline_account("Steve".into()).unwrap();
+
+    let default = store
+        .default_account()
+        .await
+        .expect("an offline-only store must not fail")
+        .expect("the only account is the default");
+
+    assert_eq!(default.id, offline.id);
+    assert!(default.is_offline());
+    assert!(!default.needs_sign_in());
+}
+
+#[tokio::test]
+async fn offline_account_still_validates_the_username() {
+    isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+
+    assert!(store.add_offline_account("ab".into()).is_err());
+    assert!(store.add_offline_account("bad name!".into()).is_err());
+    store.add_offline_account("Steve".into()).unwrap();
+    assert!(
+        store.add_offline_account("steve".into()).is_err(),
+        "names that differ only by case are the same player"
+    );
 }
 
 #[tokio::test]
@@ -51,7 +91,7 @@ async fn offline_account_allowed_when_microsoft_exists() {
 }
 
 #[tokio::test]
-async fn default_offline_fails_when_last_microsoft_removed() {
+async fn default_offline_survives_removing_the_microsoft_account() {
     isolate_launcher_dir();
 
     let mut store = CredentialsStore::default();
@@ -63,8 +103,26 @@ async fn default_offline_fails_when_last_microsoft_removed() {
     store.default_user = Some(offline.id);
     store.users.remove(&msa_id);
 
-    let err = store.default_account().await.unwrap_err();
-    assert!(err.to_string().contains("Microsoft"));
+    let account = store.default_account().await.unwrap().unwrap();
+    assert_eq!(account.id, offline.id);
+}
+
+#[tokio::test]
+async fn microsoft_stays_optional_and_unchanged_beside_an_offline_account() {
+    isolate_launcher_dir();
+
+    let mut store = CredentialsStore::default();
+    let offline = store.add_offline_account("Steve".into()).unwrap();
+    let msa = fake_microsoft_account("MsaUser");
+    let msa_id = msa.id;
+    store.users.insert(msa_id, msa);
+
+    assert!(store.has_microsoft_account());
+    store.default_user = Some(msa_id);
+    let account = store.default_account().await.unwrap().unwrap();
+    assert!(account.is_microsoft());
+    assert_eq!(account.access_token, "access");
+    assert!(store.get_account(offline.id).unwrap().is_offline());
 }
 
 #[test]

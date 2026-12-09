@@ -1,11 +1,15 @@
 use freya::prelude::*;
+use freya::query::MutationStateData;
 use oneclient_auth::MinecraftAccount;
 
 use crate::components::{Avatar, Button, Icon, IconType, use_microsoft_login};
-use crate::hooks::{try_default_account, use_current_account};
+use crate::hooks::{
+    AddOfflineAccountKeys, try_default_account, use_add_offline_account, use_current_account,
+};
 use crate::i18n::t;
 use crate::routes::Route;
 use crate::theme::{colors, text_size};
+use crate::view::app::settings::accounts::{hint_line, mutation_err_text, offline_dialog};
 use crate::view::onboarding::{
     onboarding_illustration, onboarding_nav, onboarding_page, step_heading,
 };
@@ -17,9 +21,45 @@ impl Component for OnboardingAccount {
     fn render(&self) -> impl IntoElement {
         let account_query = use_current_account();
         let msa = use_microsoft_login();
+        let add_offline = use_add_offline_account();
+
+        let mut username = use_state(String::new);
+        let mut show_offline = use_state(|| false);
+        let mut closing_offline = use_state(|| false);
+
+        use_side_effect(move || {
+            if !*closing_offline.read() {
+                return;
+            }
+            match &*add_offline.read().state() {
+                MutationStateData::Settled { res: Ok(_), .. } => {
+                    closing_offline.set(false);
+                    show_offline.set(false);
+                    username.set(String::new());
+                }
+                MutationStateData::Settled { res: Err(_), .. } => {
+                    closing_offline.set(false);
+                }
+                _ => {}
+            }
+        });
 
         let account = try_default_account(&account_query);
         let has_account = account.is_some();
+
+        let offline_name = username.read().trim().to_string();
+        let offline_uuid = (!offline_name.is_empty())
+            .then(|| oneclient_auth::offline_uuid(&offline_name).to_string());
+        let offline_error = mutation_err_text(&add_offline);
+
+        let on_confirm_offline = move |_| {
+            let name = username.peek().trim().to_string();
+            if name.is_empty() {
+                return;
+            }
+            add_offline.mutate(AddOfflineAccountKeys { username: name });
+            closing_offline.set(true);
+        };
 
         let content = rect()
             .vertical()
@@ -33,8 +73,13 @@ impl Component for OnboardingAccount {
                 Some(account) => account_preview(account).into_element(),
                 None => {
                     let start = msa.clone();
-                    sign_in_card(msa.pending, msa.error.clone(), move |_| start.start())
-                        .into_element()
+                    sign_in_card(
+                        msa.pending,
+                        msa.error.clone(),
+                        move |_| start.start(),
+                        move |_| show_offline.set(true),
+                    )
+                    .into_element()
                 }
             })
             .into_element();
@@ -53,6 +98,15 @@ impl Component for OnboardingAccount {
             .width(Size::fill())
             .height(Size::fill())
             .child(page)
+            .maybe_child(show_offline.read().then(|| {
+                offline_dialog(
+                    username,
+                    offline_uuid,
+                    offline_error,
+                    on_confirm_offline,
+                    show_offline,
+                )
+            }))
             .maybe_child(msa.popup())
     }
 }
@@ -98,6 +152,7 @@ fn sign_in_card(
     pending: bool,
     error: Option<String>,
     on_add: impl FnMut(Event<PressEventData>) + 'static,
+    on_offline: impl FnMut(Event<PressEventData>) + 'static,
 ) -> impl IntoElement {
     rect()
         .vertical()
@@ -116,6 +171,19 @@ fn sign_in_card(
                     t("oneclient.onboarding.account.add")
                 }),
         )
+        .child(
+            Button::new()
+                .secondary()
+                .large()
+                .on_press(on_offline)
+                .child(Icon::new(IconType::Plus).size(16.))
+                .text(t("oneclient.onboarding.account.offline")),
+        )
+        .child(hint_line(
+            IconType::InfoCircle,
+            t("oneclient.onboarding.account.offline_hint").to_string(),
+            colors::fg_secondary(),
+        ))
         .maybe_child(error.map(|message| {
             rect()
                 .horizontal()

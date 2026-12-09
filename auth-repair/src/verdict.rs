@@ -462,7 +462,7 @@ pub fn summarize(assessments: &[Assessment], clock_skew: Option<i64>) -> Overall
                 "School or workplace network: the filter is run by the network's administrator. Ask whether Minecraft sign-in is permitted, and give them this report. The servers that must be reachable are listed in it",
                 "A network that wants you to log in or accept terms first (hotel, library, public Wi-Fi): do that in a browser, then run this check again",
                 "Your own computer: look at antivirus 'web shield' or HTTPS scanning, parental-control or content-filter software, a VPN or proxy, and the hosts file entries listed below",
-                "Offline play does not need these servers. It needs one earlier Microsoft sign-in on the launcher, which proves the game is owned",
+                "Offline play in the launcher does not need these servers. It is local only and does not check that you own the game",
             ]),
         ),
         Cause::Tls => (

@@ -224,7 +224,6 @@ fn hero(
                                 .child(
                                     Button::new()
                                         .secondary()
-                                        .enabled(has_microsoft)
                                         .on_press(on_open_offline)
                                         .child(Icon::new(IconType::Plus).size(16.))
                                         .text(t("oneclient.settings.accounts.add_offline")),
@@ -236,7 +235,7 @@ fn hero(
                         .maybe(!has_microsoft, |el| {
                             el.child(hint_line(
                                 IconType::InfoCircle,
-                                t("oneclient.settings.accounts.microsoft_required").to_string(),
+                                t("oneclient.settings.accounts.microsoft_optional").to_string(),
                                 colors::fg_secondary(),
                             ))
                         }),
@@ -281,7 +280,7 @@ fn model_frame(id: Option<Uuid>) -> impl IntoElement {
         .into_element()
 }
 
-fn mutation_err_text<M>(mutation: &UseMutation<M>) -> Option<String>
+pub(crate) fn mutation_err_text<M>(mutation: &UseMutation<M>) -> Option<String>
 where
     M: MutationCapability,
     M::Err: std::fmt::Display,
@@ -295,7 +294,7 @@ where
     }
 }
 
-fn offline_dialog(
+pub(crate) fn offline_dialog(
     username: State<String>,
     uuid_preview: Option<String>,
     error: Option<String>,
@@ -394,7 +393,7 @@ fn field_label(text: &str) -> impl IntoElement {
 }
 
 /// Sits in whatever is left of the hero beside the model so the text must wrap
-fn hint_line(icon: IconType, text: String, color: Color) -> impl IntoElement {
+pub(crate) fn hint_line(icon: IconType, text: String, color: Color) -> impl IntoElement {
     rect()
         .horizontal()
         .width(Size::fill())

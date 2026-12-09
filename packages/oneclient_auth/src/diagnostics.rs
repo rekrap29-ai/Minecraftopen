@@ -72,7 +72,7 @@ fn intercepted_guidance(step: MinecraftAuthStep) -> AuthErrorGuidance {
             "On a network that asks you to log in or accept terms first, do that in a browser, then try again",
             "On your own computer: turn off HTTPS/SSL scanning in your antivirus, disable any VPN or proxy, and check your hosts file for entries for xboxlive.com",
             "OneClientAuthRepair.exe (a separate download) checks each sign-in server and writes a report that shows exactly what answered; give it to the administrator if you need to ask for access",
-            "Playing on an offline account does not need these servers (it needs one earlier Microsoft sign-in on this launcher)",
+            "Playing on an offline account does not need these servers (offline play is local only and does not check that you own the game)",
         ]
         .iter()
         .map(|step| (*step).to_string())
