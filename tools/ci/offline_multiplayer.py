@@ -26,6 +26,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 MC = "1.21.11"
@@ -126,10 +127,19 @@ def prepare_client(root: Path, loader: str) -> tuple[Path, list[Path], str, dict
         main_class = profile["mainClass"]
     classpath.append(client_jar)
 
-    # the asset index is enough to start; sounds and fonts the game wants are not needed to join
+    # the asset index and every object it lists, as the launcher's own install does
     assets = root / "assets"
     index = version["assetIndex"]
-    download(index["url"], assets / "indexes" / f"{index['id']}.json")
+    index_path = download(index["url"], assets / "indexes" / f"{index['id']}.json")
+    objects = json.loads(index_path.read_text())["objects"]
+    todo = sorted({o["hash"] for o in objects.values()})
+    log(f"downloading {len(todo)} asset objects")
+
+    def fetch_object(h: str) -> None:
+        download(f"https://resources.download.minecraft.net/{h[:2]}/{h}", assets / "objects" / h[:2] / h)
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        list(pool.map(fetch_object, todo))
     return version_json, classpath, main_class, version
 
 

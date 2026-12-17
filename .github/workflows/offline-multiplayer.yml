@@ -73,6 +73,15 @@ jobs:
             tail -n 90 "$f" | cut -c1-300 || true
           done
 
+      - name: Show a client crash report, if there is one
+        if: always()
+        run: |
+          for f in results-${{ matrix.loader }}/mc/game/crash-reports/*.txt; do
+            [ -f "$f" ] || continue
+            echo "==================== $f"
+            head -n 45 "$f" | cut -c1-300
+          done
+
       - name: Job summary
         if: always()
         run: |
