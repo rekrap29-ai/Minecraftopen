@@ -153,6 +153,26 @@ def launcher_session(binary: Path, version_json: Path, root: Path) -> tuple[str,
         text=True,
     ).stdout.strip().splitlines()[-1]
     data = json.loads(out)
+    # No graphics card here: Mesa draws every frame on the same few CPU cores that load the game's
+    # resources. Without a frame limit it draws as fast as it can and the load never finishes
+    (game_dir / "options.txt").write_text(
+        "\n".join(
+            [
+                "maxFps:5",
+                "enableVsync:false",
+                "renderDistance:2",
+                "simulationDistance:5",
+                "mipmapLevels:0",
+                "menuBackgroundBlurriness:0",
+                "particles:2",
+                "onboardAccessibility:false",
+                "skipMultiplayerWarning:true",
+                "joinedFirstServer:true",
+                "tutorialStep:none",
+                "",
+            ]
+        )
+    )
     return data["uuid"], data["args"]
 
 
@@ -272,7 +292,7 @@ def main() -> int:
     ap.add_argument("--launcher-args-bin", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--loader", choices=["fabric", "vanilla"], default="fabric")
-    ap.add_argument("--join-seconds", type=int, default=420)
+    ap.add_argument("--join-seconds", type=int, default=600)
     ap.add_argument("--refuse-seconds", type=int, default=75)
     opts = ap.parse_args()
 
