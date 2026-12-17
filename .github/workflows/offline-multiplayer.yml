@@ -70,7 +70,12 @@ jobs:
         run: |
           for f in results-${{ matrix.loader }}/client-*.log results-${{ matrix.loader }}/server-*.log; do
             echo "==================== $f"
-            tail -n 90 "$f" | cut -c1-300 || true
+            case "$f" in
+              *client-offline.log)
+                grep -n "Render thread\"" -A14 "$f" | head -50 | cut -c1-220
+                grep -v "^ALSA\|^\s*at \|Suppressed\|^\s*\.\.\. " "$f" | tail -n 70 | cut -c1-260 ;;
+              *) tail -n 40 "$f" | cut -c1-260 ;;
+            esac
           done
 
       - name: Show a client crash report, if there is one

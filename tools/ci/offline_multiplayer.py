@@ -199,6 +199,14 @@ def wait_for(path: Path, pattern: str, seconds: float, proc: subprocess.Popen | 
     return None
 
 
+def thread_dump(main_class: str, note: str) -> None:
+    """Asks the client's JVM for a thread dump (it lands in the client log) and shows load"""
+    log(f"--- {note}: what is the machine doing?")
+    subprocess.run("ps -eo pid,pcpu,pmem,etime,args --sort=-pcpu | cut -c1-200 | head -8", shell=True, check=False)
+    subprocess.run(["pkill", "-3", "-f", main_class], check=False)
+    time.sleep(6)
+
+
 def stop(proc: subprocess.Popen | None) -> None:
     if proc is None or proc.poll() is not None:
         return
@@ -310,6 +318,8 @@ def main() -> int:
             client = start_client(classpath, main_class, session_args, out / "client-offline-game", out / "client-offline.log")
             joined = wait_for(out / "server-offline.log", rf"{USERNAME} joined the game", opts.join_seconds, client)
             record("offline account JOINED the online-mode=false server", joined is not None, joined or "never joined")
+            if joined is None:
+                thread_dump(main_class, "client never joined")
             text = (out / "server-offline.log").read_text(errors="replace")
             m = re.search(rf"UUID of player {USERNAME} is ([0-9a-f-]{{36}})", text)
             record(
