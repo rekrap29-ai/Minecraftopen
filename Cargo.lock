@@ -4710,9 +4710,11 @@ version = "2.14.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
+ "interfrost",
  "md-5",
  "oneclient_common",
  "oneclient_events",
+ "oneclient_mc",
  "oneclient_net",
  "polyio",
  "rand 0.10.3",
