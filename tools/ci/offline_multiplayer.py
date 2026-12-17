@@ -273,13 +273,20 @@ def main() -> int:
     uuid, session_args = launcher_session(opts.launcher_args_bin.resolve(), version_json, root)
     (out / "launcher-session-args.json").write_text(json.dumps({"uuid": uuid, "args": session_args}, indent=2))
 
-    def value(option: str) -> str:
-        return session_args[session_args.index(option) + 1]
+    log("session arguments from the launcher: " + " ".join(session_args))
+
+    def value(option: str) -> str | None:
+        return session_args[session_args.index(option) + 1] if option in session_args else None
 
     record("launcher passes the offline user name", value("--username") == USERNAME)
-    record("launcher passes the vanilla offline UUID", value("--uuid").replace("-", "") == uuid.replace("-", ""), uuid)
+    record("launcher passes the vanilla offline UUID", (value("--uuid") or "").replace("-", "") == uuid.replace("-", ""), uuid)
     record("no unresolved ${...} placeholder is left in the arguments", not any("${" in a for a in session_args))
-    record("offline session is not labelled Microsoft", value("--userType") == "legacy" and value("--accessToken") == "0")
+    # a version that does not list --userType simply does not get one
+    record(
+        "offline session is not labelled Microsoft",
+        value("--userType") in (None, "legacy") and value("--accessToken") == "0",
+        f"userType={value('--userType')} accessToken={value('--accessToken')}",
+    )
 
     # ------------------------------------------------ online-mode=false: must join
     server_dir = out / "server-offline"
