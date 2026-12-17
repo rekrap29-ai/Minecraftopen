@@ -65,6 +65,14 @@ jobs:
             --launcher-args-bin target/release/examples/offline_session_args \
             --out results-${{ matrix.loader }} --loader ${{ matrix.loader }}
 
+      - name: Show the client and server logs
+        if: always()
+        run: |
+          for f in results-${{ matrix.loader }}/client-*.log results-${{ matrix.loader }}/server-*.log; do
+            echo "==================== $f"
+            tail -n 90 "$f" | cut -c1-300 || true
+          done
+
       - name: Job summary
         if: always()
         run: |
