@@ -340,16 +340,22 @@ def main() -> int:
             record("offline account JOINED the online-mode=false server", joined is not None, joined or "never joined")
             if joined is None:
                 thread_dump(main_class, "client never joined")
-            text = (out / "server-offline.log").read_text(errors="replace")
-            m = re.search(rf"UUID of player {USERNAME} is ([0-9a-f-]{{36}})", text)
-            record(
-                "server and launcher agree on the player's UUID",
-                bool(m) and m.group(1).replace("-", "") == uuid.replace("-", ""),
-                f"server={m.group(1) if m else None} launcher={uuid}",
-            )
     finally:
         stop(client)
         stop(server)
+
+    # the server writes who it let in when it shuts down
+    try:
+        cache = json.loads((out / "server-offline" / "usercache.json").read_text())
+        seen = next((e["uuid"] for e in cache if e["name"] == USERNAME), None)
+    except Exception as exc:  # noqa: BLE001
+        seen = None
+        log(f"could not read the server's user cache: {exc}")
+    record(
+        "server and launcher agree on the player's UUID",
+        seen is not None and seen.replace("-", "") == uuid.replace("-", ""),
+        f"server={seen} launcher={uuid}",
+    )
 
     # --------------------------------------------------- online-mode=true: must refuse
     server_dir = out / "server-online"
@@ -363,6 +369,13 @@ def main() -> int:
             client = start_client(classpath, main_class, session_args, out / "client-online-game", out / "client-online.log")
             reached = wait_for(out / "client-online.log", rf"Connecting to localhost, {PORT}", opts.join_seconds, client)
             record("client tried to connect to the online-mode=true server", reached is not None)
+            why = wait_for(
+                out / "client-online.log",
+                r"Invalid session|Failed to log ?in|Authentication servers|Not authenticated|Failed to verify|Disconnected",
+                45,
+                client,
+            )
+            log(f"what the client said about the online-mode=true server: {why}")
             joined = wait_for(out / "server-online.log", rf"{USERNAME} joined the game", opts.refuse_seconds, client)
             record(
                 "offline account was REFUSED by the online-mode=true server",
