@@ -38,3 +38,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true }
+# Only for examples/offline_session_args.rs, which asks the launcher's own argument
+# builder what an offline player is told, so CI can start a real client with it
+oneclient_mc.workspace = true
+interfrost.workspace = true

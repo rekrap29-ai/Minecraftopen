@@ -1,0 +1,92 @@
+name: Offline account multiplayer test (real Minecraft 1.21.11 client + local servers)
+
+# Starts a real Minecraft client with the session arguments the launcher builds for an
+# OFFLINE account and has it join two local servers:
+#   online-mode=false  -> must join
+#   online-mode=true   -> must be refused (no token is faked, nothing is bypassed)
+# Linux runner with Xvfb and software OpenGL; the Windows EXE is built by the other workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/oneclient_auth/**'
+      - 'packages/oneclient_mc/**'
+      - 'packages/oneclient_core/src/game/**'
+      - 'tools/ci/offline_multiplayer.py'
+      - '.github/workflows/offline-multiplayer.yml'
+
+concurrency:
+  group: offline-mp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  join:
+    name: Offline account, ${{ matrix.loader }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        loader: [fabric, vanilla]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable branch @ 2026-07-16
+        with:
+          toolchain: stable
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Screen and software OpenGL for the client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libglu1-mesa \
+            libxrandr2 libxxf86vm1 libxcursor1 libxi6 libxinerama1 libxext6 libxrender1 libopenal1 libpulse0
+
+      - name: Build the launcher's session-argument printer
+        run: cargo build --locked --release -p oneclient_auth --example offline_session_args
+
+      - name: Join the local servers with a real client
+        run: |
+          python3 tools/ci/offline_multiplayer.py \
+            --launcher-args-bin target/release/examples/offline_session_args \
+            --out results-${{ matrix.loader }} --loader ${{ matrix.loader }}
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## Offline multiplayer, ${{ matrix.loader }}"
+            if [ -f results-${{ matrix.loader }}/offline-multiplayer-results.json ]; then
+              python3 - <<'PY'
+          import json
+          for r in json.load(open("results-${{ matrix.loader }}/offline-multiplayer-results.json")):
+              print(f"- {'PASS' if r['ok'] else 'FAIL'} {r['check']} {r['detail']}")
+          PY
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: offline-multiplayer-${{ matrix.loader }}
+          path: |
+            results-${{ matrix.loader }}/*.log
+            results-${{ matrix.loader }}/*.json
+            results-${{ matrix.loader }}/client-*-game/logs/*.log
+            results-${{ matrix.loader }}/server-*/logs/*.log
+          if-no-files-found: warn
